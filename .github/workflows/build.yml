@@ -1,0 +1,55 @@
+name: Build firmware
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    name: Innbox ${{ matrix.board }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [f29, f28]
+    env:
+      BOARD: ${{ matrix.board }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the ColdFire compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-m68k-linux-gnu
+          m68k-linux-gnu-gcc --version
+
+      - name: Build
+        run: |
+          # A fresh checkout has no useful file times: always re-pack the web page.
+          touch web/index.html
+          make BOARD="$BOARD"
+
+      - name: Test on the host
+        run: |
+          make -C test BOARD="$BOARD" swtest bootsim
+          ./test/swtest
+          ./test/bootsim "build/$BOARD/kojot-$BOARD-flash.bin" | tee bootsim.log
+          grep -q '^slot A: valid' bootsim.log
+          grep -q '^power-on 0: start A' bootsim.log
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kojot-${{ matrix.board }}
+          if-no-files-found: error
+          path: |
+            build/${{ matrix.board }}/*.img
+            build/${{ matrix.board }}/*.kfw
+            build/${{ matrix.board }}/kojot-${{ matrix.board }}-flash.bin
+            build/${{ matrix.board }}/kojot-${{ matrix.board }}-ram.bin
+            build/${{ matrix.board }}/*.elf
+            build/${{ matrix.board }}/*.map

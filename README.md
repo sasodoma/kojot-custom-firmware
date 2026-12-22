@@ -395,6 +395,10 @@ UART, GPIO, flash programming and linker scripts. Everything else is shared.
 `web/index.html`; `make` gzips it into `src/web_data.c`
 (`tools/mkweb.py`).
 
+GitHub Actions (`.github/workflows/build.yml`) builds both boards on every push
+and pull request. The files are under "Artifacts" on the run's page, as
+`kojot-f29` and `kojot-f28`.
+
 ## PC tests
 
 `test/` builds the network and web code for Linux:
