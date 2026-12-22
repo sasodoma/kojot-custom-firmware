@@ -1,0 +1,66 @@
+; ColdFire V1 (HCS08-style) single-wire BKGD engine.
+;
+; One PIO cycle = one target BDC clock cycle (clkdiv = f_sys / f_bdc,
+; f_bdc is measured with SYNC first).
+;
+; Each bit is described by a 2-bit op taken MSB first from the OSR:
+;   first bit  = RX flag (1 = target-to-host bit)
+;   second bit = data bit to transmit (ignored for RX)
+; A TX FIFO word carries 8 ops (one byte) in its top 16 bits
+; (autopull threshold 16, shift left).  Every bit also pushes one sampled
+; bit into the ISR (autopush threshold 8), so the RX FIFO returns one byte
+; per byte sent: the received data for RX bytes, junk for TX bytes.
+;
+; BKGD is open drain with speed-up pulses:
+;   host '1' : low 4 cycles, 1-cycle active-high speed-up, release
+;   host '0' : low 13 cycles, 1-cycle active-high speed-up, release
+;   receive  : low 4 cycles, release (no speed-up: the target may be driving
+;              low; it gives its own speed-up for a '1'), sample at cycle 10
+; Every bit cell is at least 16 cycles plus 4-5 cycles of decode overhead.
+;
+; The output latch is kept at 0 except during the speed-up cycle, so
+; "set pindirs, 1" drives low and "set pindirs, 0" releases the line.
+
+.program cfv1bdm
+.wrap_target
+bit:
+    out x, 1                ; RX flag
+    out y, 1                ; TX data
+    jmp !x send               ; TX bit?
+recv:
+    set pindirs, 1  [3]     ; t0-3   drive low
+    set pindirs, 0  [5]     ; t4-9   release, target drives or speeds up
+    in pins, 1      [5]     ; t10    sample, t11-15 idle
+    jmp bit
+send:
+    jmp !y send0
+send1:
+    set pindirs, 1  [3]     ; t0-3   low
+    set pins, 1             ; t4     speed-up high
+    set pindirs, 0          ; t5     release
+    set pins, 0     [3]     ; t6-9   latch back to 0 (line is released)
+    in pins, 1      [5]     ; t10    sample (ignored), t11-15
+    jmp bit
+send0:
+    set pindirs, 1  [12]    ; t0-12  low
+    set pins, 1             ; t13    speed-up high
+    set pindirs, 0          ; t14    release
+    set pins, 0             ; t15
+    in pins, 1              ; t16    sample (ignored)
+.wrap
+
+% c-sdk {
+#include "hardware/gpio.h"
+
+static inline void cfv1bdm_program_init(PIO pio, uint sm, uint offset, uint pin, float clkdiv) {
+    pio_sm_config c = cfv1bdm_program_get_default_config(offset);
+    sm_config_set_set_pins(&c, pin, 1);
+    sm_config_set_in_pins(&c, pin);
+    sm_config_set_out_shift(&c, false, true, 16);   // shift left, autopull @16
+    sm_config_set_in_shift(&c, false, true, 8);     // shift left, autopush @8
+    sm_config_set_clkdiv(&c, clkdiv);
+    pio_sm_set_pins_with_mask(pio, sm, 0, 1u << pin);
+    pio_sm_set_pindirs_with_mask(pio, sm, 0, 1u << pin);
+    pio_sm_init(pio, sm, offset, &c);
+}
+%}

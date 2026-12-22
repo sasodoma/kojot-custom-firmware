@@ -1,0 +1,56 @@
+; ColdFire V2 BDM serial engine.
+;
+; One 17-bit BDM packet per FIFO word, MSB first, full duplex.
+;   TX FIFO word: packet << 15  (autopull, threshold 17, shift left)
+;   RX FIFO word: received 17 bits right-aligned (autopush, threshold 17, shift left)
+;
+; Pins:  side-set 0 = DSCLK,  out 0 = DSI,  in 0 = DSO
+;
+; Per bit (17 PIO cycles):
+;   DSCLK low : drive DSI           (3 cycles setup)
+;   DSCLK high: target samples DSI  (7 cycles)
+;   DSCLK low : wait for DSO, sample it late in the low phase (7 cycles)
+; This matches the ColdFire timing where DSO for bit n is valid a few
+; CPU clocks after the DSCLK edge that clocked bit n in.
+;
+; While the TX FIFO is empty the "out" stalls with DSCLK held low (side-set
+; is applied at the start of a stalled instruction), so the link idles low.
+
+.program cfv2bdm
+.side_set 1
+.wrap_target
+    out pins, 1   side 0 [2]
+    nop           side 1 [6]
+    nop           side 0 [5]
+    in pins, 1    side 0
+.wrap
+
+% c-sdk {
+#include "hardware/clocks.h"
+#include "hardware/gpio.h"
+
+#define CFV2BDM_CYCLES_PER_BIT 17
+
+static inline void cfv2bdm_program_init(PIO pio, uint sm, uint offset,
+                                      uint pin_dsclk, uint pin_dsi, uint pin_dso,
+                                      float clkdiv) {
+    pio_sm_config c = cfv2bdm_program_get_default_config(offset);
+    sm_config_set_sideset_pins(&c, pin_dsclk);
+    sm_config_set_out_pins(&c, pin_dsi, 1);
+    sm_config_set_in_pins(&c, pin_dso);
+    sm_config_set_out_shift(&c, false, true, 17);   // shift left, autopull @17
+    sm_config_set_in_shift(&c, false, true, 17);    // shift left, autopush @17
+    sm_config_set_clkdiv(&c, clkdiv);
+
+    pio_sm_set_pins_with_mask(pio, sm, 0, (1u << pin_dsclk) | (1u << pin_dsi));
+    pio_sm_set_pindirs_with_mask(pio, sm, (1u << pin_dsclk) | (1u << pin_dsi),
+                                 (1u << pin_dsclk) | (1u << pin_dsi) | (1u << pin_dso));
+    pio_gpio_init(pio, pin_dsclk);
+    pio_gpio_init(pio, pin_dsi);
+    pio_gpio_init(pio, pin_dso);
+    gpio_pull_up(pin_dso);
+
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}

@@ -1,0 +1,11 @@
+build/
+test/tapserver
+test/swtest
+test/bootsim
+__pycache__/
+venv/
+.venv/
+
+# flash/RAM dumps and datasheets stay out of the repo
+*.bin
+*.pdf
