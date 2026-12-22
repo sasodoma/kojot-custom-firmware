@@ -397,7 +397,8 @@ UART, GPIO, flash programming and linker scripts. Everything else is shared.
 
 GitHub Actions (`.github/workflows/build.yml`) builds both boards on every push
 and pull request. The files are under "Artifacts" on the run's page, as
-`kojot-f29` and `kojot-f28`.
+`kojot-f29` and `kojot-f28`: the TFTP image, the web update and the BDM flash
+image. The test images and debug files (`.elf`, `.map`) need a local build.
 
 ## PC tests
 

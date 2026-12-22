@@ -48,8 +48,5 @@ jobs:
           if-no-files-found: error
           path: |
             build/${{ matrix.board }}/*.img
-            build/${{ matrix.board }}/*.kfw
+            build/${{ matrix.board }}/kojot-${{ matrix.board }}-update.kfw
             build/${{ matrix.board }}/kojot-${{ matrix.board }}-flash.bin
-            build/${{ matrix.board }}/kojot-${{ matrix.board }}-ram.bin
-            build/${{ matrix.board }}/*.elf
-            build/${{ matrix.board }}/*.map
