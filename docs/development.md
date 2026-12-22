@@ -21,8 +21,9 @@ UART, GPIO, flash programming and linker scripts. Everything else is shared.
 `web/index.html`; `make` gzips it into `src/web_data.c`
 (`tools/mkweb.py`).
 
-GitHub Actions (`.github/workflows/build.yml`) builds both boards on every push
-and pull request. The files are under "Artifacts" on the run's page, as
+GitHub Actions (`.github/workflows/build.yml`) builds and tests both boards for
+each release. Pushes and pull requests don't start it; to try a build without a
+release, use "Run workflow" on the Actions tab. The files are under "Artifacts" on the run's page, as
 `kojot-f29` and `kojot-f28`: the TFTP image, the web update and the BDM flash
 image. The test images and debug files (`.elf`, `.map`) need a local build. `kojot-flasher`
 holds both TFTP images and `kojot-flash.py`, ready to install Kojot on stock units.

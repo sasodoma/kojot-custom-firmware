@@ -1,9 +1,8 @@
 name: Build firmware
 
+# Runs as part of a release (release.yml, on a version tag), or by hand from
+# the Actions tab. Not on every push.
 on:
-  push:
-    branches: ["**"]
-  pull_request:
   workflow_dispatch:
   workflow_call:
 
