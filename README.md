@@ -203,9 +203,13 @@ for its MAC.
 
 ### 2b. Network install from the stock firmware (no BDM, no wiring)
 
+The easy way, for both boards, is the script in "Installing with
+kojot-flash.py" below. This is what it does, by hand:
+
 `build/f29/kojot-f29-0.12.0.img` installs Kojot through the stock firmware's own
-TFTP upgrade, over a LAN cable. Untested on hardware so far; on a PC the
-real stock bootloader was run on it in an emulator (see "PC tests").
+TFTP upgrade, over a LAN cable. It worked on a real F29 on 2026-12-22
+(started by the script, over SNMP); on a PC the real stock bootloader was run
+on it in an emulator (see "PC tests").
 
 1. PC on 192.168.1.x (not .215), cable in any LAN port, TFTP server
    (e.g. Tftpd64 on Windows, allow it through the firewall) serving
@@ -247,6 +251,41 @@ on UART0 if anything is listening.
 
 Built by `make` (`inst/`, `src/chip/mcf52258/inst.ld`, `tools/mkstockimg.py`). The format
 of the stock upgrade file is described in `tools/mkstockimg.py`.
+
+### 2c. Installing with kojot-flash.py (F28 and F29)
+
+`tools/kojot-flash.py` does the network install from a stock switch by itself.
+It needs Python 3.8 or newer and nothing else. Put it in one folder with
+`kojot-f28-0.12.0.img` and `kojot-f29-0.12.0.img` (GitHub Actions packs the
+three as `kojot-flasher`) and run:
+
+```
+python kojot-flash.py              (Linux: sudo python3 kojot-flash.py)
+```
+
+It asks which address of the PC to use and whether to run a DHCP server there,
+then finds the switch or asks for its address, shows model, stock version and
+MAC, and flashes after you type `yes`. Model, version and MAC are read over
+SNMP (`1.3.6.1.4.1.1332.1.1.6`: `.1.1.0`, `.1.2.0`, `.2.5.0`, the same in both
+stock firmwares); the upgrade is the pair of OIDs under "F28 network install",
+which the F29 has at `.6.4` instead of `.4.4`. Afterwards it waits for
+Kojot and logs in once, which confirms the firmware. An F29 then still needs
+one power cycle to arm its watchdog.
+
+- Windows Firewall asks about Python the first time: allow it, for public
+  networks too, or the switch cannot fetch the image.
+- With a direct cable give the PC a fixed address (192.168.1.10, mask
+  255.255.255.0). A stock switch without DHCP is at 192.168.1.215.
+- The DHCP server is only for a direct cable. It stays off if another server
+  answers, stops if one shows up, and answers only Iskratel MACs (00:d0:50)
+  unless started with `--dhcp-any`.
+- It refuses stock versions other than 2.1.2-0.1 (F28) and 2.2.1b1-0.1 (F29),
+  which the installers were made for.
+- `--help` lists options to skip the questions.
+
+Status: installed Kojot on a real F28 and a real F29 on 2026-12-22. The stock
+SNMP agent answers a set without repeating the value, so the script reads it
+back. `test/flashtest.py` runs it against a simulated switch.
 
 ### 3. Before closing the case: test update and fallback
 
@@ -361,9 +400,9 @@ on its DHCP address, or on 192.168.1.215 after about 35 s without a DHCP server
 - restarts; the firmware is already in slot B (the stock bootloader put
   it at 0x10000), so Kojot runs from slot B with slot A empty
 
-Untested on hardware so far: the SNMP community that may write (`private`
-assumed; try `public` if the set is refused) and the console baud during
-the installer (assumes the stock bootloader's ~48 MHz clock).
+The install and the `private` community work on real units. Untested so far:
+the console baud during the installer (assumes the stock bootloader's ~48 MHz
+clock).
 
 ## Things to check on the first run
 
@@ -412,7 +451,8 @@ UART, GPIO, flash programming and linker scripts. Everything else is shared.
 GitHub Actions (`.github/workflows/build.yml`) builds both boards on every push
 and pull request. The files are under "Artifacts" on the run's page, as
 `kojot-f29` and `kojot-f28`: the TFTP image, the web update and the BDM flash
-image. The test images and debug files (`.elf`, `.map`) need a local build.
+image. The test images and debug files (`.elf`, `.map`) need a local build. `kojot-flasher` holds
+both TFTP images and `kojot-flash.py`, ready to install Kojot on stock units.
 
 ## PC tests
 
@@ -445,6 +485,11 @@ image. The test images and debug files (`.elf`, `.map`) need a local build.
   Passing. (Console `save` on the PC harness `tapserver` reports a failure
   on both boards: the fake flash stores words big-endian, the PC is
   little-endian. That is the harness, not the firmware.)
+- `make tapserver && sudo python3 flashtest.py <f28 .img> <f29 .img>` runs
+  `tools/kojot-flash.py` against a simulated stock switch (SNMP, TFTP and DHCP
+  client as read out of the stock firmware) in network namespaces, then lets
+  it find the real Kojot network code. Covers lost packets, DHCP, the fallback
+  address and the ways the stock firmware refuses. Runs on GitHub too.
 - `make bootsim && ./bootsim flash.bin` runs the bootloader's slot choice on
   a flash image through a power-on and several unconfirmed resets
   (after an update: B, B, B, then back to A with B marked failed).
@@ -493,6 +538,7 @@ src/http.c         web server and JSON API
 src/main.c         init, main loop, console commands
 web/index.html     the web UI
 tools/             mkweb.py, mkkfw.py, mkstockimg.py, put-unit-data.py
+tools/kojot-flash.py  network install on stock units, runs on the PC
 tools/cfv2bdm/     Raspberry Pi Pico BDM probe for the F29 (firmware + host tool)
 tools/cfv1bdm/     Raspberry Pi Pico BDM probe for the F28 (firmware + host tool)
 test/              PC test harness

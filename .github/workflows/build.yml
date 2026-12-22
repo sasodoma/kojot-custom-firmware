@@ -51,3 +51,32 @@ jobs:
             build/${{ matrix.board }}/*.img
             build/${{ matrix.board }}/kojot-${{ matrix.board }}-update.kfw
             build/${{ matrix.board }}/kojot-${{ matrix.board }}-flash.bin
+
+  flasher:
+    name: Network installer
+    needs: firmware
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: kojot-f2*
+          path: images
+
+      - name: Put the script and both images in one folder
+        run: |
+          mkdir kojot-flasher
+          cp tools/kojot-flash.py images/*/kojot-f28-*.img images/*/kojot-f29-*.img kojot-flasher/
+          ls -l kojot-flasher
+
+      - name: Test against a simulated switch
+        run: |
+          make -C test tapserver
+          sudo python3 test/flashtest.py kojot-flasher/*.img
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kojot-flasher
+          if-no-files-found: error
+          path: kojot-flasher/
