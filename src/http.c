@@ -263,7 +263,7 @@ static void json_status(struct buf *b)
 {
     int i;
 
-    bprintf(b, "{\"fw\":\"%s\",\"up\":%u,\"host\":", FW_VERSION_STR, uptime_s());
+    bprintf(b, "{\"fw\":\"%s\",\"up\":%llu,\"host\":", FW_VERSION_STR, uptime_s());
     bjson_str(b, cfg.hostname);
     bputs(b, ",\"ip\":\"");
     bip(b, net_ip);

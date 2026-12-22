@@ -2,6 +2,11 @@
 
 The section of a version becomes the description of its release on GitHub.
 
+## 0.12.1
+
+- The uptime no longer goes back to 0 after 49.7 days. It is now a 64-bit count
+  of seconds, on the web page, in `/api/status` and on the console.
+
 ## 0.12.0
 
 First public release, for the Innbox F28 and the Innbox F29.

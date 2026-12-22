@@ -110,7 +110,7 @@ static void print_ip(const char *label, const uint8_t *ip)
 static void show_info(void)
 {
     printf("Kojot switch firmware %s for %s (%s)\n", FW_VERSION_STR, BOARD_NAME, CHIP_NAME);
-    printf("clock %u MHz (%s), uptime %u s, watchdog %s\n", sys_hz / 1000000u,
+    printf("clock %u MHz (%s), uptime %llu s, watchdog %s\n", sys_hz / 1000000u,
            STATUS->pll_xtal ? "PLL on 25 MHz crystal" : "internal oscillator", uptime_s(),
            wdog_running() ? "on" :
 #ifdef RAM_BUILD
@@ -470,7 +470,7 @@ int main(void)
         }
         if (now - t_sec >= 1000u) {
             t_sec = now;
-            STATUS->uptime_s = uptime_s();
+            STATUS->uptime_s = (uint32_t)uptime_s();
             STATUS->rx_frames = fec_cnt.rx;
             STATUS->tx_frames = fec_cnt.tx;
             {

@@ -43,7 +43,7 @@ int applied, reboots;
 static uint64_t now_us(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000000+t.tv_nsec/1000;}
 uint32_t micros(void){return (uint32_t)now_us();}
 uint32_t millis(void){return (uint32_t)(now_us()/1000);}
-uint32_t uptime_s(void){return millis()/1000;}
+uint64_t uptime_s(void){return now_us()/1000000;}
 int wdog_running(void){return 1;}
 void switch_clear_counters(void){memset(port_stats,0,sizeof port_stats);}
 void app_stage(const struct config *c){memcpy(&cfg,c,sizeof cfg);cfg_dirty=1;applied++;fprintf(stderr,"[apply] mgmt=%u nvlan0=%u port0 en=%u name=%s host=%s\n",cfg.mgmt_vid,cfg.vlan[0].vid,cfg.port[0].enabled,cfg.port[0].name,cfg.hostname);}

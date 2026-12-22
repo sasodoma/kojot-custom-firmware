@@ -1,13 +1,29 @@
 /* printf-style formatter, bounded buffers and a few libc helpers. */
 #include "fmt.h"
 
-static void put_num(fmt_sink out, void *ctx, uint32_t v, unsigned base,
+/* *v /= base, returns the remainder. In 16-bit steps, because no libgcc
+ * (64-bit division) is linked. base <= 0xFFFF. */
+static unsigned divmod64(uint64_t *v, unsigned base)
+{
+    uint32_t hi = (uint32_t)(*v >> 32), lo = (uint32_t)*v;
+    uint32_t mid = ((hi % base) << 16) | (lo >> 16);
+    uint32_t low = ((mid % base) << 16) | (lo & 0xFFFFu);
+
+    *v = ((uint64_t)(hi / base) << 32) + ((uint64_t)(mid / base) << 16) + low / base;
+    return low % base;
+}
+
+static void put_num(fmt_sink out, void *ctx, uint64_t v64, unsigned base,
                     int width, char pad, int neg, int upper)
 {
-    char tmp[12];
+    char tmp[24];
     int i = 0;
+    uint32_t v;
     const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
 
+    while (v64 >> 32)
+        tmp[i++] = digits[divmod64(&v64, base)];
+    v = (uint32_t)v64;                  /* the usual case: 32-bit division only */
     do {
         tmp[i++] = digits[v % base];
         v /= base;
@@ -29,7 +45,7 @@ static void put_num(fmt_sink out, void *ctx, uint32_t v, unsigned base,
 void vformat(fmt_sink out, void *ctx, const char *fmt, va_list ap)
 {
     for (; *fmt; fmt++) {
-        int width = 0, left = 0;
+        int width = 0, left = 0, longs = 0;
         char pad = ' ';
 
         if (*fmt != '%') {
@@ -41,8 +57,10 @@ void vformat(fmt_sink out, void *ctx, const char *fmt, va_list ap)
         if (*fmt == '0') { pad = '0'; fmt++; }
         while (*fmt >= '0' && *fmt <= '9')
             width = width * 10 + (*fmt++ - '0');
-        if (*fmt == 'l')
+        while (*fmt == 'l') {
+            longs++;
             fmt++;
+        }
 
         switch (*fmt) {
         case 'd': {
@@ -50,7 +68,10 @@ void vformat(fmt_sink out, void *ctx, const char *fmt, va_list ap)
             put_num(out, ctx, v < 0 ? (uint32_t)-v : (uint32_t)v, 10, width, pad, v < 0, 0);
             break;
         }
-        case 'u': put_num(out, ctx, va_arg(ap, uint32_t), 10, width, pad, 0, 0); break;
+        case 'u':                       /* %llu takes a uint64_t */
+            put_num(out, ctx, longs >= 2 ? va_arg(ap, uint64_t) : va_arg(ap, uint32_t),
+                    10, width, pad, 0, 0);
+            break;
         case 'x': put_num(out, ctx, va_arg(ap, uint32_t), 16, width, pad, 0, 0); break;
         case 'X': put_num(out, ctx, va_arg(ap, uint32_t), 16, width, pad, 0, 1); break;
         case 'p':

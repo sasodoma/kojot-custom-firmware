@@ -4,11 +4,11 @@
 #include <stdint.h>
 
 #ifdef FW_TEST_NOCONFIRM
-#define FW_VERSION_STR "0.12.0-noconf"
+#define FW_VERSION_STR "0.12.1-noconf"
 #else
-#define FW_VERSION_STR "0.12.0"
+#define FW_VERSION_STR "0.12.1"
 #endif
-#define FW_VERSION     0x00000C00u
+#define FW_VERSION     0x00000C01u
 
 /* Status block at a fixed SRAM address (STATUS_ADDR in the board header),
  * readable over BDM:
@@ -26,7 +26,7 @@ struct status_block {
     uint16_t cir;             /* 0x12 chip id                             */
     uint32_t sw_id[2];        /* 0x14 AR8328 reg 0 per chip               */
     uint8_t  ip[4];           /* 0x1C current IP address                  */
-    uint32_t uptime_s;        /* 0x20                                     */
+    uint32_t uptime_s;        /* 0x20 low 32 bits of uptime_s()           */
     uint32_t rx_frames;       /* 0x24 FEC frames received                 */
     uint32_t tx_frames;       /* 0x28 FEC frames sent                     */
     uint32_t exc_vector;      /* 0x2C last exception vector (0 = none)    */
@@ -43,8 +43,8 @@ extern uint32_t bus_hz;      /* peripheral bus clock */
 
 void sys_init(void);
 uint32_t micros(void);
-uint32_t millis(void);
-uint32_t uptime_s(void);
+uint32_t millis(void);       /* wraps after 49.7 days: compare differences only */
+uint64_t uptime_s(void);     /* never wraps */
 void udelay(uint32_t us);
 void mdelay(uint32_t ms);
 void wdog_start(void);

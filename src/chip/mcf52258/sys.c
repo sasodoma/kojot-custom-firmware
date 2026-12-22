@@ -150,20 +150,29 @@ uint32_t micros(void)
 }
 
 static uint32_t ms_last_us, ms_count, ms_frac;
+static uint32_t up_ms;              /* 0..999, part of the current second */
+static uint64_t up_s;
 
 uint32_t millis(void)
 {
-    uint32_t now = micros();
+    uint32_t now = micros(), ms;
     ms_frac += now - ms_last_us;
     ms_last_us = now;
-    ms_count += ms_frac / 1000u;
+    ms = ms_frac / 1000u;
     ms_frac %= 1000u;
+    ms_count += ms;
+    up_ms += ms;
+    if (up_ms >= 1000u) {
+        up_s += up_ms / 1000u;
+        up_ms %= 1000u;
+    }
     return ms_count;
 }
 
-uint32_t uptime_s(void)
+uint64_t uptime_s(void)
 {
-    return millis() / 1000u;
+    (void)millis();
+    return up_s;
 }
 
 void udelay(uint32_t us)
