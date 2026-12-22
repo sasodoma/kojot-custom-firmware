@@ -5,8 +5,8 @@ to halt the MCU, read/write memory and registers, dump the 512 KB flash, and
 (experimental) erase and program it. It can also read the flash through
 **EzPort**, the chip's SPI flash port, as a second independent backup path.
 
-**Status:** builds cleanly; the host tool passes an offline test against a
-simulated target (`host/test_mock.py`). **Not yet tried on real hardware.**
+**Status:** dumping the stock flash and running firmware from RAM work on a
+real F29. `host/test_mock.py` tests the host tool against a simulated target.
 
 ```
 pico_cfv2bdm.uf2        ready-to-flash firmware

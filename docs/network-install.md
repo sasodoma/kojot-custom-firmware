@@ -42,8 +42,7 @@ back. `test/flashtest.py` runs it against a simulated switch.
 
 The F29 can be upgraded through its telnet shell or with the same SNMP calls as
 the F28 (OIDs `.6.4.1.0` and `.6.4.2.0` instead of `.4.4.1.0` and `.4.4.2.0`). The
-script uses SNMP. The telnet way was found in the stock firmware but has not
-been tried on a real switch.
+script uses SNMP. Both ways work on real switches.
 
 `kojot-f29-<version>.img` installs Kojot through the stock firmware's own
 TFTP upgrade, over a LAN cable.
