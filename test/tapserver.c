@@ -1,6 +1,7 @@
 /* Host test: runs the firmware's net/tcp/http code on a Linux TAP device
  * (ktap0, host side 192.168.1.1/24, switch at 192.168.1.215). Needs root.
- *   ./tapserver [drop_every_nth_tx_frame]   NOPW=1 for no password */
+ *   ./tapserver [drop_every_nth_tx_frame]   NOPW=1 for no password,
+ *   DHCP=1 for the firmware default (DHCP first) instead of static */
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -75,7 +76,7 @@ int main(int argc,char**argv){
  ifcfg("ktap0");
  if(argc>1)drop_every=atoi(argv[1]); verbose=getenv("VERBOSE")!=0;
  uint8_t mac[6]={0x00,0xd0,0x50,0x43,0xcd,0x51};
- cfg_defaults(&cfg); if(getenv("NOPW"))cfg.password[0]=0; cfg.vlan[1].vid=10;cfg.vlan[1].tagged=0x100;cfg.vlan[1].untagged=0x0C;cfg.vlan[0].untagged=0x1F3;strcpy(cfg.vlan[1].name,"cameras");strcpy(cfg.port[2].name,"cam1");
+ cfg_defaults(&cfg); cfg.dhcp=getenv("DHCP")!=0; if(getenv("NOPW"))cfg.password[0]=0; cfg.vlan[1].vid=10;cfg.vlan[1].tagged=0x100;cfg.vlan[1].untagged=0x0C;cfg.vlan[0].untagged=0x1F3;strcpy(cfg.vlan[1].name,"cameras");strcpy(cfg.port[2].name,"cam1");
  port_state[0].link=1;port_state[0].speed=1000;port_state[0].duplex=1;port_stats[0].rx_bytes_lo=123456;
  net_init(mac);net_configure();
  fprintf(stderr,"harness up (drop every %d)\n",drop_every);

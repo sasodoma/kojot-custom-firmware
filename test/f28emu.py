@@ -181,9 +181,9 @@ def main():
         print(("ok   " if cond else "FAIL ") + msg)
         ok &= bool(cond)
 
-    check("Kojot switch firmware 0.11" in text and "for F28 (MCF51CN128)" in text, "banner")
+    check("Kojot switch firmware 0." in text and "for F28 (MCF51CN128)" in text, "banner")
     check("clock 50 MHz" in text, "PLL at 50 MHz")
-    check("web UI: http://192.168.1.215/" in text, "reached the main loop")
+    check("looking for a DHCP server" in text, "reached the main loop")
     check("saved" in text and ("erase", 0x1F000) in b.flash_ops, "config saved at 0x1F000")
     check(why.startswith("exception 8"), "reboot by privilege violation (ILOP reset on the chip)")
     if len(sys.argv) > 2:

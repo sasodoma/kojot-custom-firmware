@@ -1,4 +1,4 @@
-# Kojot switch firmware 0.11.6
+# Kojot switch firmware 0.12.0
 
 Replacement firmware for the Iskratel "Borea Kojot V2" boards, built from
 one source tree for two models:
@@ -45,6 +45,9 @@ loopback, both boards) and `miiprobe` (F28: samples the MII pins).
 for every pin at reset (PTxIFE = 0xFF), which filters out the 25 MHz MII
 clocks; stock writes PTAIFE = 0x06, PTBIFE = 0xF4. Found by comparing a
 live BDM register snapshot of stock with Kojot.
+0.12.0: DHCP is on by default and 192.168.1.215 is the fallback, taken only
+if nobody else uses it; a DHCP server that refuses requests can no longer
+cause a fast retry loop. Tested on a PC only so far.
 
 ## What it does
 
@@ -70,16 +73,25 @@ live BDM register snapshot of stock with Kojot.
 
 ## Web UI
 
-`http://192.168.1.215/` (static, mask /24, gateway 192.168.1.1), login
-**admin / admin**. Tabs: Status, Ports, VLANs, System. Changes are applied
+The address comes from DHCP (hostname `kojot-switch`). If no server answers,
+after about 35 s it is `http://192.168.1.215/` (mask /24, gateway 192.168.1.1).
+Login **admin / admin**. Tabs: Status, Ports, VLANs, System. Changes are applied
 at once but are only kept after **Save** (the page says when something is
 unsaved). System tab: hostname, password, DHCP or static IP, management
 VLAN, fiber mode, storm limit, reboot, clear counters, defaults (defaults
 keeps the current IP and password, so you don't lock yourself out), and
 the Firmware box (below).
 
-DHCP is off by default. With DHCP on, the switch falls back to the static
-address if no lease arrives within 30 s.
+DHCP is on by default. After 30 s without a lease the switch probes the
+fallback address (three ARP probes) and takes it only if nobody answers;
+otherwise it stays without an address and tries again after 60-76 s. If
+another user of the address shows up later, it gives the address up. So of
+several switches in one network without DHCP only one has a web page: give it
+another address and the next one appears. While on the fallback address the
+switch keeps asking for a lease (every 30 s, faster after a cable is plugged
+in) and moves to it when it gets one. None of this applies to a static
+address set with DHCP off. Settings saved by an older
+version are kept, so a unit saved with a static address stays on it.
 
 Only one request per TCP connection, 6 connections at a time (3 in the
 RAM build). Requests that change things need the `X-Kojot: 1` header,
@@ -165,7 +177,7 @@ python host/cfv2bdm.py run-ram ../../build/f29/kojot-f29-ram.bin
 ```
 
 Watch the console, then plug a PC into LAN1-8, set 192.168.1.x/24 and open
-http://192.168.1.215/. In the RAM build:
+http://192.168.1.215/ (after about 35 s without a DHCP server). In the RAM build:
 
 - The watchdog is **not** armed (after the next reset the stock firmware runs
   and would not feed it).
@@ -191,28 +203,29 @@ for its MAC.
 
 ### 2b. Network install from the stock firmware (no BDM, no wiring)
 
-`build/f29/kojot-f29-0.11.6.img` installs Kojot through the stock firmware's own
+`build/f29/kojot-f29-0.12.0.img` installs Kojot through the stock firmware's own
 TFTP upgrade, over a LAN cable. Untested on hardware so far; on a PC the
 real stock bootloader was run on it in an emulator (see "PC tests").
 
 1. PC on 192.168.1.x (not .215), cable in any LAN port, TFTP server
    (e.g. Tftpd64 on Windows, allow it through the firewall) serving
-   `kojot-f29-0.11.6.img`. `ping 192.168.1.215` must answer.
+   `kojot-f29-0.12.0.img`. `ping 192.168.1.215` must answer.
 2. `telnet 192.168.1.215` (the stock telnet shell has no login), then:
 
    ```
-   system set firmware 192.168.1.10/kojot-f29-0.11.6.img
+   system set firmware 192.168.1.10/kojot-f29-0.12.0.img
    system upgrade
    ```
 
    (your PC's IP instead of .10). Keep the name: the stock firmware wants
-   `.img` and compares the text after the first `-` (here `f29-0.11.6`) with
+   `.img` and compares the text after the first `-` (here `f29-0.12.0`) with
    its own version, which must differ.
 3. The switch downloads 194 KB, the telnet session drops a few seconds
    later (restart), the stock bootloader copies the image into flash, the
    installer writes Kojot, and the switch restarts again. About 10-20 s.
    Do not cut the power during this time.
-4. Kojot comes up at http://192.168.1.215/ (admin / admin) with the unit's
+4. Kojot comes up on its DHCP address, or at http://192.168.1.215/ after
+   about 35 s without a DHCP server (admin / admin), with the unit's
    own MAC. **Power cycle once** so the backup watchdog gets armed, log in
    once (that confirms the firmware), and check System and Status.
 
@@ -244,15 +257,15 @@ With the BDM wiring and console still attached:
    If either freezes: `python host/cfv2bdm.py halt`, `python host/cfv2bdm.py regs`,
    `python host/cfv2bdm.py read 0x2000FF00 0x40`, `python host/cfv2bdm.py read 0x2000FFE0 0x10`,
    `python host/cfv2bdm.py read 0x40120000 0x10 --size 1` and send the output.
-2. Open the web UI, System tab: "0.11.6, slot A". Download a flash backup
+2. Open the web UI, System tab: "0.12.0, slot A". Download a flash backup
    and keep it with stock.bin.
 3. Install `build/f29/kojot-f29-update.kfw`. The page should come back by itself
    with "running from slot B and has been kept". `info` on the console:
-   slot B, confirmed, slot A holds 0.11.6.
+   slot B, confirmed, slot A holds 0.12.0.
 4. Fallback: install `build/f29/kojot-f29-test-noconfirm.kfw` (goes to slot A, since
    B is running). This test build never confirms itself and restarts after
-   60 s. Expect three starts of "0.11.6-noconf" about a minute apart, then
-   the switch is back on 0.11.6 from slot B, and the console says slot A was
+   60 s. Expect three starts of "0.12.0-noconf" about a minute apart, then
+   the switch is back on 0.12.0 from slot B, and the console says slot A was
    marked bad.
 5. Install `kojot-update.kfw` once more so both slots hold a good firmware.
 
@@ -327,7 +340,7 @@ status: 20 = no backup, 16 = backup present.
 Install (TFTP server serving the file, e.g. tftpd64 on 192.168.1.10):
 
 ```
-snmpset -v1 -c private <switch> 1.3.6.1.4.1.1332.1.1.6.4.4.1.0 s "192.168.1.10/kojot-f28-0.11.6.img"
+snmpset -v1 -c private <switch> 1.3.6.1.4.1.1332.1.1.6.4.4.1.0 s "192.168.1.10/kojot-f28-0.12.0.img"
 snmpset -v1 -c private <switch> 1.3.6.1.4.1.1332.1.1.6.4.4.2.0 i 1
 snmpget -v1 -c private <switch> 1.3.6.1.4.1.1332.1.1.6.4.4.2.0      (2 = downloading)
 ```
@@ -335,7 +348,8 @@ snmpget -v1 -c private <switch> 1.3.6.1.4.1.1332.1.1.6.4.4.2.0      (2 = downloa
 The stock app downloads the file into the SPI flash and restarts; the stock
 bootloader copies it to internal flash 0x1800 and starts the installer
 (`inst/inst-f28.c`, progress on the console at 115200). Kojot then comes up
-on 192.168.1.215 (admin/admin) after a few seconds. What it does:
+on its DHCP address, or on 192.168.1.215 after about 35 s without a DHCP server
+(admin/admin). What it does:
 
 - checks the Kojot bootloader and firmware CRCs before changing anything;
   if they are bad it changes nothing and stops, and after 5 watchdog
@@ -360,7 +374,7 @@ working on the board:
    falls back to 48 MHz from the internal oscillator (status 0x11 = 0). The
    console must be readable at 115200 either way.
 2. `ports`: link and speed on LAN1-8 match what is plugged in.
-3. Ping 192.168.1.215 (FEC + MII to chip 0 port 0). If nothing answers,
+3. Ping the switch (DHCP address, or 192.168.1.215; FEC + MII to chip 0 port 0). If nothing answers,
    `sw r 0 0x7c` (CPU port status) and `info` (RX/TX frame counts) help.
 4. Traffic between LAN1-4 and LAN5-8 (crosses the port 5 trunk).
 5. A VLAN test: put two ports in VLAN 10 untagged, check they only see each
@@ -406,9 +420,13 @@ image. The test images and debug files (`.elf`, `.map`) need a local build.
 
 - `make tapserver && sudo ./tapserver [N]` runs the IP stack, TCP and HTTP
   server on a TAP interface (PC side 192.168.1.1, switch 192.168.1.215),
-  dropping every Nth frame it sends when N is given. Results so far:
+  dropping every Nth frame it sends when N is given (`DHCP=1`: start with DHCP
+  as the real defaults do). Results so far:
   every request succeeded with 20%, 25% and 33% transmit loss
   (6-8 parallel requests, worst 7.5 s), and 40 parallel requests at 20% loss.
+- `make dhcptest && ./dhcptest` runs the DHCP client and the fallback address
+  against a simulated clock and network (no server, server coming and going,
+  refused requests, address in use, two switches). Runs on GitHub too.
 - `make swtest && ./swtest` runs the switch setup against a fake register
   file and prints the VLAN table and port registers it would write.
 - With `FLASH=../build/f29/kojot-f29-flash.bin`, tapserver also simulates the
@@ -431,7 +449,7 @@ image. The test images and debug files (`.elf`, `.map`) need a local build.
   a flash image through a power-on and several unconfirmed resets
   (after an update: B, B, B, then back to A with B marked failed).
 
-- `venv/bin/python test/stockemu.py stock.bin build/f29/kojot-f29-flash.bin build/f29/kojot-f29-0.11.6.img`
+- `venv/bin/python test/stockemu.py stock.bin build/f29/kojot-f29-flash.bin build/f29/kojot-f29-0.12.0.img`
   (needs `pip install unicorn` in a venv) checks the network install: it
   takes the TFTP file apart the way the stock app does, then runs the real
   stock bootloader from the dump and the installer in an emulated ColdFire
@@ -440,7 +458,7 @@ image. The test images and debug files (`.elf`, `.map`) need a local build.
   the page-0 rewrite end in a complete install, a damaged image is
   reloaded 3 times and then left alone.
 
-- `venv/bin/python test/f28stockemu.py f28-stock.bin build/f28/kojot-f28-0.11.6.img`
+- `venv/bin/python test/f28stockemu.py f28-stock.bin build/f28/kojot-f28-0.12.0.img`
   does the same for the F28: stock `backup`, then the SNMP upgrade's SPI
   writes in Python, then the real F28 stock bootloader (SPI2 flash model)
   and the installer, then the Kojot boot. Passing: factory unit refused

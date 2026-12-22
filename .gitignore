@@ -2,6 +2,7 @@ build/
 test/tapserver
 test/swtest
 test/bootsim
+test/dhcptest
 __pycache__/
 venv/
 .venv/

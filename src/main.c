@@ -30,7 +30,8 @@ static uint8_t apply_net;
 void app_stage(const struct config *c)
 {
     apply_net |= c->dhcp != cfg.dhcp || memcmp(c->ip, cfg.ip, 4)
-              || memcmp(c->mask, cfg.mask, 4) || memcmp(c->gw, cfg.gw, 4);
+              || memcmp(c->mask, cfg.mask, 4) || memcmp(c->gw, cfg.gw, 4)
+              || (c->dhcp && c->mgmt_vid != cfg.mgmt_vid);    /* other network, other lease */
     memcpy(&cfg, c, sizeof(cfg));
     cfg_dirty = 1;
     apply_at = millis() + 300u;            /* let the HTTP answer go out first */
@@ -123,7 +124,7 @@ static void show_info(void)
     print_ip("IP ", net_ip);
     print_ip("/", net_mask);
     print_ip(" gw ", net_gw);
-    printf("  %s\n", net_dhcp_state == 0 ? "static" : net_dhcp_state == 1 ? "DHCP (searching)" : "DHCP");
+    printf("  %s\n", net_dhcp_state == 0 ? "static" : net_dhcp_state == 1 ? (net_ip[0] ? "fallback, no DHCP answer yet" : "DHCP (searching)") : "DHCP");
     printf("switch chips: %s %s, mgmt VLAN %u, config %s\n",
            switch_ok[0] ? "ok" : "MISSING", switch_ok[1] ? "ok" : "MISSING",
            cfg.mgmt_vid, cfg_dirty ? "changed (not saved)"
@@ -401,7 +402,7 @@ void exception_handler(uint32_t *regs, uint16_t *frame)
 
 int main(void)
 {
-    uint32_t t_fec = 0, t_sec = 0;
+    uint32_t t_fec = 0, t_sec = 0, links = 0;
 
     uint8_t rsr = chip_reset_status();
 
@@ -448,7 +449,10 @@ int main(void)
     net_init(unit_mac);
     net_configure();
     show_info();
-    printf("web UI: http://%u.%u.%u.%u/  (user admin)\n> ", net_ip[0], net_ip[1], net_ip[2], net_ip[3]);
+    if (cfg.dhcp)
+        printf("looking for a DHCP server; the address is shown here once known\n> ");
+    else
+        printf("web UI: http://%u.%u.%u.%u/  (user admin)\n> ", net_ip[0], net_ip[1], net_ip[2], net_ip[3]);
 
     for (;;) {
         uint32_t now = millis();
@@ -469,6 +473,16 @@ int main(void)
             STATUS->uptime_s = uptime_s();
             STATUS->rx_frames = fec_cnt.rx;
             STATUS->tx_frames = fec_cnt.tx;
+            {
+                uint32_t up = 0;
+                int i;
+                for (i = 0; i < NPORTS; i++)
+                    if (port_state[i].link)
+                        up |= 1u << i;
+                if (up & ~links)
+                    net_link_up();
+                links = up;
+            }
         }
         if (apply_at && (int32_t)(now - apply_at) >= 0) {
             apply_at = 0;

@@ -14,6 +14,7 @@ extern struct net_counters net_cnt;
 
 void net_init(const uint8_t *mac);
 void net_configure(void);               /* (re)apply IP settings from cfg */
+void net_link_up(void);                 /* a port got link: look for DHCP again soon */
 void net_poll(void);                    /* handle received frames + timers */
 
 /* helpers shared with tcp.c */

@@ -42,7 +42,7 @@ void cfg_defaults(struct config *c)
     c->size = sizeof(*c);
     strlcpy_(c->hostname, "kojot-switch", sizeof(c->hostname));
     strlcpy_(c->password, "admin", sizeof(c->password));
-    c->dhcp = 0;
+    c->dhcp = 1;                /* the address below is the fallback */
     memcpy(c->ip, ip, 4);
     memcpy(c->mask, mask, 4);
     memcpy(c->gw, gw, 4);

@@ -47,7 +47,7 @@ function load(){return get('/api/config').then(function(c){C=c;$('host').textCon
 function poll(){get('/api/status').then(function(s){var now=Date.now(),first=!S.fw;
  if(prev&&now>pt)s.rates=s.p.map(function(p,i){var o=prev.p[i],dt=(now-pt)/1000;return[Math.max(0,(big(p[4],p[5])-big(o[4],o[5]))/dt),Math.max(0,(big(p[6],p[7])-big(o[6],o[7]))/dt)]});
  prev=s;pt=now;S=s;
- $('hd').textContent='fw '+s.fw+' \u00b7 up '+dur(s.up)+' \u00b7 '+s.ip+(s.dhcp?' (DHCP)':'')+' \u00b7 '+s.mac;
+ $('hd').textContent='fw '+s.fw+' \u00b7 up '+dur(s.up)+' \u00b7 '+s.ip+(s.dhcp==2?' (DHCP)':s.dhcp?' (fallback, no DHCP server found)':'')+' \u00b7 '+s.mac;
  $('bar').style.display=s.dirty?'block':'none';
  if(tab=='st'||(first&&tab=='sy'))draw()}).catch(function(e){$('hd').textContent='not reachable: '+e.message})}
 
@@ -80,7 +80,7 @@ function draw(){var h='';
  } else {
   if(!C.ports){$('v').innerHTML='Loading...';return}
   h='<table class="kv"><tr><td>Hostname</td><td><input type="text" id="sh" maxlength="23" value="'+esc(C.host)+'"></td></tr>'+
-  '<tr><td>Address</td><td><label><input type="checkbox" id="sd"'+(C.dhcp?' checked':'')+'> DHCP</label> <small>(static address below is used if no DHCP server answers)</small></td></tr>'+
+  '<tr><td>Address</td><td><label><input type="checkbox" id="sd"'+(C.dhcp?' checked':'')+'> DHCP</label> <small>(the address below is used if DHCP is off or no server answers)</small></td></tr>'+
   '<tr><td>IP address</td><td><input type="text" id="si" value="'+C.ip+'"></td></tr><tr><td>Netmask</td><td><input type="text" id="sm" value="'+C.mask+'"></td></tr>'+
   '<tr><td>Gateway</td><td><input type="text" id="sg" value="'+C.gw+'"></td></tr>'+
   '<tr><td>Management VLAN</td><td><select id="sv">'+C.vlans.map(function(v){return'<option'+(v[0]==C.mgmt?' selected':'')+'>'+v[0]+'</option>'}).join('')+'</select></td></tr>'+

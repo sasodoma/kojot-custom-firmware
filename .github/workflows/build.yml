@@ -36,8 +36,9 @@ jobs:
 
       - name: Test on the host
         run: |
-          make -C test BOARD="$BOARD" swtest bootsim
+          make -C test BOARD="$BOARD" swtest bootsim dhcptest
           ./test/swtest
+          ./test/dhcptest
           ./test/bootsim "build/$BOARD/kojot-$BOARD-flash.bin" | tee bootsim.log
           grep -q '^slot A: valid' bootsim.log
           grep -q '^power-on 0: start A' bootsim.log
