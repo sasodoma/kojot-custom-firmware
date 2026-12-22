@@ -63,7 +63,7 @@ FW_VERSION := $(shell sed -n 's/^\#define FW_VERSION_STR "\([0-9.]*\)"$$/\1/p' s
 # <P>-ram.bin     (F29 only) test image for SRAM, flash untouched
 # <P>-<version>.img  stock-format TFTP upgrade file:
 #                 installs Kojot over the network on a unit that still runs
-#                 the stock firmware (F28: through SNMP, see README)
+#                 the stock firmware (F28: through SNMP, see docs/network-install.md)
 INSTALL_IMG = $(P)-$(FW_VERSION).img
 TARGETS = $(P)-flash.bin $(P)-update.kfw $(P)-test-noconfirm.kfw $(INSTALL_IMG)
 ifeq ($(BOARD),f29)

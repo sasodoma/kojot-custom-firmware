@@ -19,7 +19,7 @@ Windows asks whether Python may use the network: allow it, for public
 networks too (a directly connected switch counts as one). Linux needs root
 for the TFTP and DHCP ports: sudo python3 kojot-flash.py
 
-How the stock upgrade works is described in the Kojot README and in
+How the stock upgrade works is described in docs/network-install.md and in
 tools/mkstockimg.py of the source.
 """
 import argparse
@@ -40,7 +40,7 @@ import time
 WINDOWS = sys.platform == "win32"
 LINUX = sys.platform.startswith("linux")
 
-# Iskratel MIB, the same in both stock firmwares (see README)
+# Iskratel MIB, the same in both stock firmwares (docs/network-install.md)
 MIB = "1.3.6.1.4.1.1332.1.1.6"
 OID_PRODUCT = MIB + ".1.1.0"
 OID_VERSION = MIB + ".1.2.0"
@@ -933,7 +933,7 @@ def watch_download(snmp, board, tftp, before):
                     text += "\n" + firewall_hint()
                 if status == 20:
                     text += ("\nThis unit needs the 'backup' command on its serial console once, "
-                             "see the F28 section of the README.")
+                             "see docs/network-install.md in the Kojot repository.")
                 raise Problem(text)
             if finished:
                 if silent >= 3:

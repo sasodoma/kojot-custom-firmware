@@ -1,7 +1,6 @@
 /*
  * Innbox F29 / "Kojot V2" (MCF52258 + 2x AR8328, VoIP parts fitted).
- * See stock-fw/stock-firmware-map.md and switch-fw/README.md for where
- * each value comes from.
+ * The values come from the stock firmware, see docs/hardware.md.
  */
 #ifndef BOARD_F29_H
 #define BOARD_F29_H
