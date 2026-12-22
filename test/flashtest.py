@@ -75,6 +75,11 @@ class Stock:
         self.start = False
 
     def dhcp(self):
+        # Ubuntu's reverse path filter drops every answer while the interface
+        # has no address yet; a switch has no such filter
+        for conf in ("all", "kjsw0"):
+            with open("/proc/sys/net/ipv4/conf/%s/rp_filter" % conf, "w") as f:
+                f.write("0")
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         s.setsockopt(socket.SOL_SOCKET, 25, b"kjsw0\0")
@@ -239,13 +244,18 @@ def case(title, images, model, opts=(), args=(), typed="yes\n", kojot=None, expe
             sh("ip -n {pc} addr flush dev ktap0; ip -n {pc} link set ktap0 master kjbr".format(pc=pc, sw=sw))
         threading.Thread(target=restart, daemon=True).start()
         time.sleep(0.5)
-        r = subprocess.run(["ip", "netns", "exec", pc, sys.executable, SCRIPT, "--images", tmp,
-                            "--bind", "192.168.1.10", *args], input=typed.encode(),
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
-        out = r.stdout.decode()
+        try:
+            r = subprocess.run(["ip", "netns", "exec", pc, sys.executable, SCRIPT, "--images", tmp,
+                                "--bind", "192.168.1.10", *args], input=typed.encode(),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+            out, returned = r.stdout.decode(), r.returncode
+        except subprocess.TimeoutExpired as e:
+            out, returned = (e.stdout or b"").decode(), None
         bad = [e for e in expect if e not in out]
-        if r.returncode != code:
-            bad.append("exit code %d, not %d" % (r.returncode, code))
+        if returned is None:
+            bad.append("still running after 300 s")
+        elif returned != code:
+            bad.append("exit code %d, not %d" % (returned, code))
         want = next(i for i in images if "-%s-" % model in i)
         if downloaded != os.path.exists(result):
             bad.append("image downloaded: %s" % (not downloaded))
