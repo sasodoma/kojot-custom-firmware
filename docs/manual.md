@@ -132,12 +132,12 @@ A file from an F29 with more than 16 VLANs does not fit an F28.
 
 ## Many switches at once
 
-`tools/kojot-admin.py` (also in `kojot-flasher.zip`) runs on a PC with Python 3 and
+`tools/kojot-admin.py` (also in `kojot-flasher-<version>.zip`) runs on a PC with Python 3 and
 uses the web page's functions, so nothing has to be prepared on the switches:
 
 ```
 python kojot-admin.py status 192.168.1.20-35
-python kojot-admin.py update kojot-f28-update.kfw kojot-f29-update.kfw 192.168.1.20-35
+python kojot-admin.py update kojot-f28-<version>-update.kfw kojot-f29-<version>-update.kfw 192.168.1.20-35
 python kojot-admin.py export backup @switches.txt
 python kojot-admin.py load settings.txt @switches.txt
 ```
@@ -154,13 +154,15 @@ unless told otherwise. `--help` shows the rest.
   (`kojot-flash-<mac>.bin`): bootloader, both firmware slots, the unit MAC
   and the saved settings, including the web password. It can be written
   back over [BDM](bdm.md). This is a backup of Kojot, not of the stock firmware.
-- **Install update**: choose `kojot-f29-update.kfw` or `kojot-f28-update.kfw` and click Install. The file
+- **Install update**: choose `kojot-f29-<version>-update.kfw` or
+  `kojot-f28-<version>-update.kfw` and click Install. The file
   holds the firmware linked for both slots; the switch writes the copy for
   the slot it is *not* running from, checks its CRC in flash, and only then
   makes it the newest slot and restarts. The running firmware is never
   touched, so a bad or interrupted upload changes nothing (the page says
   so).
-- **From a TFTP server**: enter the server's address and the file name; the switch
+- **From a TFTP server**: enter the server's address and the file name (the page suggests
+  the name without a version, so change it or rename the file on the server); the switch
   fetches the same `.kfw` file itself. Everything else works the same way. The
   switch must have an address and, for a server in another network, a gateway.
 - After the restart the new firmware is **on trial**. Opening the web UI

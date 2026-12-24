@@ -53,7 +53,7 @@ file, so you don't have to know.
 You need a PC with [Python](https://www.python.org/downloads/) 3.8 or newer and
 a network cable.
 
-1. Download **`kojot-flasher.zip`** from the
+1. Download **`kojot-flasher-<version>.zip`** from the
    [latest release](../../releases/latest) and unpack it. It holds the tool and
    the firmware for both models.
 2. Connect the PC to one of the switch's LAN ports, in one of two ways:
@@ -102,14 +102,14 @@ previous version after about 15 minutes.
 
 To update or set up many switches at once, use
 [`kojot-admin.py`](docs/manual.md#many-switches-at-once), which is in
-`kojot-flasher.zip` too.
+`kojot-flasher-<version>.zip` too.
 
 | File in the release | What it is for |
 |---|---|
-| `kojot-flasher.zip` | first install on a stock switch, F28 and F29 |
-| `kojot-f28-update.kfw`, `kojot-f29-update.kfw` | update from the web page |
+| `kojot-flasher-<version>.zip` | first install on a stock switch, F28 and F29 |
+| `kojot-f28-<version>-update.kfw`, `kojot-f29-<version>-update.kfw` | update from the web page |
 | `kojot-f28-<version>.img`, `kojot-f29-<version>.img` | first install [by hand](docs/network-install.md) |
-| `kojot-f28-flash.bin`, `kojot-f29-flash.bin` | install [over the debug port](docs/bdm.md) |
+| `kojot-f28-<version>-flash.bin`, `kojot-f29-<version>-flash.bin` | install [over the debug port](docs/bdm.md) |
 
 ## Status
 

@@ -42,9 +42,11 @@ holds both TFTP images and `kojot-flash.py`, ready to install Kojot on stock uni
 
 `.github/workflows/release.yml` then builds and tests everything and publishes
 the release with these files, none of them zipped except the flasher:
-`kojot-<board>-<version>.img`, `kojot-<board>-update.kfw` and
-`kojot-<board>-flash.bin` for each board, and `kojot-flasher.zip`
-(`kojot-flash.py` with both `.img` files). It stops before building if the tag
+`kojot-<board>-<version>.img`, `kojot-<board>-<version>-update.kfw` and
+`kojot-<board>-<version>-flash.bin` for each board, and
+`kojot-flasher-<version>.zip` (`kojot-flash.py` with both `.img` files). The
+version in the `.kfw`, `.bin` and `.zip` names is added there; the build output
+has none. It stops before building if the tag
 does not match `src/sys.h` or the changelog has no section for it
 (`python3 tools/relnotes.py v<version>` checks that and prints the description).
 The description can still be edited on GitHub afterwards.

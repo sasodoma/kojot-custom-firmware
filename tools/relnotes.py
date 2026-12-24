@@ -16,9 +16,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILES = """
 ### Which file do I need?
 
-- **First install on a stock switch:** `kojot-flasher.zip`, for both models. Unpack it and run `kojot-flash.py`.
-- **Update a switch that already runs Kojot:** `kojot-f28-update.kfw` or `kojot-f29-update.kfw`, on the System tab of its web page.
-- **Install by hand:** `kojot-f28-{v}.img` or `kojot-f29-{v}.img` over the network, `kojot-f28-flash.bin` or `kojot-f29-flash.bin` over the debug port.
+- **First install on a stock switch:** `kojot-flasher-{v}.zip`, for both models. Unpack it and run `kojot-flash.py`.
+- **Update a switch that already runs Kojot:** `kojot-f28-{v}-update.kfw` or `kojot-f29-{v}-update.kfw`, on the System tab of its web page.
+- **Install by hand:** `kojot-f28-{v}.img` or `kojot-f29-{v}.img` over the network, `kojot-f28-{v}-flash.bin` or `kojot-f29-{v}-flash.bin` over the debug port.
 """
 
 

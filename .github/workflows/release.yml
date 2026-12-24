@@ -39,11 +39,17 @@ jobs:
         with:
           path: in
 
+      # The build names only the .img after the version; here every file gets it.
       - name: Collect the files
         run: |
+          v="${GITHUB_REF_NAME#v}"
           mkdir out
-          cp in/kojot-f28/* in/kojot-f29/* out/
-          (cd in && zip -r ../out/kojot-flasher.zip kojot-flasher)
+          for b in f28 f29; do
+            cp "in/kojot-$b/kojot-$b-$v.img" out/
+            cp "in/kojot-$b/kojot-$b-update.kfw" "out/kojot-$b-$v-update.kfw"
+            cp "in/kojot-$b/kojot-$b-flash.bin" "out/kojot-$b-$v-flash.bin"
+          done
+          (cd in && zip -r "../out/kojot-flasher-$v.zip" kojot-flasher)
           ls -l out
 
       - name: Create the release
