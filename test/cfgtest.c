@@ -122,11 +122,27 @@ int main(void)
         cfg.vlan[i].vid = 4094 - i; cfg.vlan[i].untagged = i ? 0 : 0x0FF; cfg.vlan[i].tagged = i ? 0x1FF : 0x100;
         strcpy(cfg.vlan[i].name, "vlan name of 15"); 
     }
-    cfg.mgmt_vid = 4094; cfg.qinq_tpid = 0x9100;
+    cfg.mgmt_vid = 4094; cfg.qinq_tpid = 0x9100; cfg.leds_off = 1;
     check(cfg_validate(&cfg, &why) == 0, "full config is valid");
     check(cfg_save() == 0, "save full config");
     memcpy(&a, &cfg, sizeof a);
     check(cfg_load() == 0 && !memcmp(&a, &cfg, sizeof a - 4), "full config loads");
+    {   /* the same as 0.13.0 saved it: without the four bytes after igmp_router */
+        uint8_t *s = (uint8_t *)flash + CFG_SLOT0_ADDR;
+        uint32_t crc;
+        if (((struct config *)s)->seq != cfg.seq) s = (uint8_t *)flash + CFG_SLOT1_ADDR;
+        memcpy(txt, s, 88);
+        memcpy(txt + 88, s + 92, sizeof cfg - 92);
+        ((struct config *)txt)->version = 2;
+        ((struct config *)txt)->size = sizeof cfg - 4;
+        crc = crc32(txt, sizeof cfg - 8);
+        memcpy(txt + sizeof cfg - 8, &crc, 4);
+        memset(s, 0xFF, FLASH_PAGE); memcpy(s, txt, sizeof cfg - 4);
+        cfg_defaults(&cfg);
+        check(cfg_load() == 0 && !cfg.leds_off, "0.13.0 settings load");
+        cfg.leds_off = 1; cfg.version = a.version; cfg.size = a.size;
+        check(!memcmp(&a, &cfg, sizeof a - 4), "0.13.0 settings are the same");
+    }
     buf_init(&o, txt, TCP_BUF - TCP_HDR_RES);
     cfgtext_export(&o, &cfg);
     check(!o.overflow, "export fits a response");

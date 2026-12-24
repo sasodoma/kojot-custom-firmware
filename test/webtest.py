@@ -142,6 +142,8 @@ def main():
     check("tagged in none" in js("/api/traffic", b"cust=256").get("err", ""), "customer port that is tagged refused")
     check(not js("/api/traffic", b"router=9")["ok"] and not js("/api/traffic", b"qos=3")["ok"], "bad values refused")
 
+    check(c["leds"] == 1 and js("/api/system", b"leds=0")["ok"] and js("/api/config")["leds"] == 0, "LEDs off")
+    check("\nleds=off\n" in req("/config.txt").decode() and js("/api/status")["bd"].lower() == board, "LEDs in the file, model in the status")
     # settings file: there and back
     txt = req("/config.txt").decode()
     print("\n".join("     " + ln for ln in txt.splitlines()[:28]))

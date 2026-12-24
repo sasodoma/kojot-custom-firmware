@@ -50,7 +50,7 @@ function load(){return get('/api/config').then(function(c){C=c;$('host').textCon
 function poll(){get('/api/status').then(function(s){var now=Date.now(),first=!S.fw;
  if(prev&&now>pt)s.rates=s.p.map(function(p,i){var o=prev.p[i],dt=(now-pt)/1000;return[Math.max(0,(big(p[4],p[5])-big(o[4],o[5]))/dt),Math.max(0,(big(p[6],p[7])-big(o[6],o[7]))/dt)]});
  prev=s;pt=now;S=s;
- $('hd').textContent='fw '+s.fw+' \u00b7 up '+dur(s.up)+' \u00b7 '+s.ip+(s.dhcp==2?' (DHCP)':s.dhcp?' (fallback, no DHCP server found)':'')+' \u00b7 '+s.mac;
+ $('hd').textContent='fw '+s.fw+' \u00b7 up '+dur(s.up)+' \u00b7 '+s.ip+(s.dhcp==2?' (DHCP)':s.dhcp?' (fallback, no DHCP server found)':'')+' \u00b7 '+s.mac+(s.bd?' \u00b7 '+s.bd:'');
  $('bar').style.display=s.dirty?'block':'none';
  if(tfw&&s.tftp)tfst(s.tftp);
  if(tab=='st'||(first&&tab=='sy'))draw()}).catch(function(e){$('hd').textContent='not reachable: '+e.message})}
@@ -102,6 +102,7 @@ function draw(){var h='';
   '<tr><td>Management VLAN</td><td><select id="sv">'+C.vlans.map(function(v){return'<option'+(v[0]==C.mgmt?' selected':'')+'>'+v[0]+'</option>'}).join('')+'</select></td></tr>'+
   '<tr><td>Storm control</td><td><select id="ss">'+[[0,'Off'],[1024,'1 Mb/s'],[10240,'10 Mb/s'],[51200,'50 Mb/s']].map(function(o){return'<option value="'+o[0]+'"'+(C.storm==o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+
   (([0,1024,10240,51200].indexOf(C.storm)<0)?'<option value="'+C.storm+'" selected>'+C.storm+' kb/s</option>':'')+'</select> <small>per port, broadcast + unknown unicast/multicast</small></td></tr>'+
+  '<tr><td>LEDs</td><td><label><input type="checkbox" id="sl"'+(C.leds?' checked':'')+'> On</label> <small>(off: status and port LEDs stay dark)</small></td></tr>'+
   '<tr><td>New password</td><td><input type="password" id="sp" autocomplete="new-password"> <small>user "admin"; leave empty to keep, '+(C.pw?'currently set':'currently NONE')+'</small></td></tr></table>'+
   '<button class="p" onclick="asys()">Apply</button><button onclick="save()">Save to flash</button><button onclick="reboot()">Reboot</button><button onclick="defs()">Factory defaults</button>'+
   '<p><small>Changes take effect at once but are lost on reboot until saved. Factory defaults keep the IP settings and password.</small></p>'+
@@ -153,7 +154,7 @@ function avlan(){var rows=vrows(),seen={};for(var r=0;r<rows.length;r++){if(!(ro
  for(var i=0;i<9;i++){var n=rows.filter(function(v){return v[1]>>i&1}).length;if(n>1){msg(PN[i]+' is untagged in '+n+' VLANs; only one is allowed');return}}
  if(!seen[C.mgmt]){msg('VLAN '+C.mgmt+' is the management VLAN and must stay (change it under System first)');return}
  post('/api/vlans',rows.map(function(v){return'v='+v[0]+','+v[1]+','+v[2]+','+enc(v[3])}).join('&')).then(done)}
-function asys(){var b='host='+enc($('sh').value)+'&dhcp='+($('sd').checked?1:0)+'&ip='+enc($('si').value)+'&mask='+enc($('sm').value)+'&gw='+enc($('sg').value)+'&mgmt='+$('sv').value+'&storm='+$('ss').value;
+function asys(){var b='host='+enc($('sh').value)+'&dhcp='+($('sd').checked?1:0)+'&ip='+enc($('si').value)+'&mask='+enc($('sm').value)+'&gw='+enc($('sg').value)+'&mgmt='+$('sv').value+'&storm='+$('ss').value+'&leds='+($('sl').checked?1:0);
  if($('sp').value)b+='&pw='+enc($('sp').value);
  var nip=$('si').value,ch=($('sd').checked?1:0)!=C.dhcp||nip!=C.ip||$('sv').value!=C.mgmt;
  post('/api/system',b).then(function(r){if(r.ok&&ch){msg('Applied. The switch is moving to its new address/VLAN; if this page stops updating, open http://'+(($('sd').checked)?'<DHCP address>':nip)+'/ and click Save there.',1);return}done(r)})}

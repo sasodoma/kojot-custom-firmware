@@ -36,7 +36,7 @@ struct vlan_cfg {
 };
 
 #define CFG_MAGIC   0x4B43464Eu   /* "KCFN" */
-#define CFG_VERSION 2         /* 1 = firmware before 0.13, converted when loaded */
+#define CFG_VERSION 3         /* 1 = firmware before 0.13, 2 = 0.13.0; converted when loaded */
 
 /* The number of VLAN entries depends on the board; the stored size tells
  * how many a saved config has. Keep the size of everything before vlan[]
@@ -63,6 +63,8 @@ struct config {
     uint16_t qinq_customer;   /* customer ports, front port bitmask */
     uint8_t  igmp;            /* IGMP/MLD snooping on */
     uint8_t  igmp_router;     /* front port toward the multicast router */
+    uint8_t  leds_off;        /* all LEDs dark (new in version 3, with the spare bytes) */
+    uint8_t  spare[3];        /* always 0 */
 
     struct port_cfg port[NPORTS];
     struct vlan_cfg vlan[NVLANS];

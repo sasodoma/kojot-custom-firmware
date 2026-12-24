@@ -23,6 +23,7 @@ const char cfgtext_notes[] =
     "# mgmt=management VLAN, storm=storm control in kbit/s\n"
     "# qos=off|tag|dscp, queues=strict|weighted, igmp=off|on, router=port\n"
     "# qinq=off|88a8|8100|9100, customers=customer ports (C) as in the vlan lines\n"
+    "# leds=on|off (off: all LEDs dark)\n"
     "# pw=new password (never exported)\n"
 #endif
     "";
@@ -79,6 +80,7 @@ void cfgtext_export(struct buf *b, const struct config *c)
         bprintf(b, "qinq=%x\n", c->qinq_tpid);
     else
         bputs(b, "qinq=off\n");
+    bprintf(b, "leds=%s\n", onoff_t[c->leds_off ? 0 : 1]);
     bputs(b, "customers=");
     for (p = 0; p < NPORTS; p++)
         bputc(b, (c->qinq_customer >> p) & 1 ? 'C' : '-');
@@ -228,6 +230,9 @@ const char *cfgtext_line(struct config *c, char *l, unsigned *vlans)
         c->qinq_tpid = streq(v, "88a8") ? 0x88A8 : streq(v, "8100") ? 0x8100
                      : streq(v, "9100") ? 0x9100 : 0;
         if (!c->qinq_tpid && !streq(v, "off")) return bad;
+    } else if (streq(l, "leds")) {
+        if ((i = word(v, onoff_t)) < 0) return bad;
+        c->leds_off = (uint8_t)!i;
     } else if (streq(l, "router")) {
         if ((i = port_no(v)) < 0) return bad;
         c->igmp_router = (uint8_t)i;

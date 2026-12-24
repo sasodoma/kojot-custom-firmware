@@ -16,8 +16,9 @@ The short version is in the [README](../README.md). This page has the details.
 - Broadcast/multicast/unknown-unicast storm limit per port (off by default).
 - [Priority, bandwidth limits, IGMP/MLD snooping and QinQ](#traffic), all off by
   default. While they are off, the switch chips are set up exactly as in 0.12.
-- F29: the status LED is steady while the fiber has link (or is disabled) and
-  blinks while it is down. Its pin and polarity come from reading the stock firmware.
+- The status LED is steady while the fiber has link (or is disabled) and blinks
+  while it is down. All LEDs can be switched off on the System tab; they still light
+  up for a moment when the switch starts.
 - Fixes for the stock failures:
   - A watchdog that really resets the chip (~3 s on the F29, 1 s on the F28). Stock used the core
     watchdog in interrupt mode and fed it from the tick interrupt, so a hung
@@ -169,9 +170,9 @@ unless told otherwise. `--help` shows the rest.
   restarts; after 3 such starts the bootloader goes back to the previous
   firmware, which then marks the failed slot bad. Worst case that takes
   about 15 minutes. A power cycle during the trial counts from 0 again.
-- Settings saved by 0.12 are converted. The first save in 0.13 leaves the 0.12 copy in
-  place, so going back to 0.12 finds it; after the second save 0.12 would start with
-  factory defaults.
+- Settings saved by an older version are converted. The first save leaves the old copy in
+  place, so going back finds it; after the second save the older version would start with
+  factory defaults (0.12, and 0.13.0 after 0.13.1).
 - The console `info` shows which slot runs, whether it is confirmed, and
   what the other slot holds.
 

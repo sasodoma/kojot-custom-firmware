@@ -2,6 +2,16 @@
 
 The section of a version becomes the description of its release on GitHub.
 
+## 0.13.1
+
+- All LEDs can be switched off on the System tab (`leds=off` in a settings file).
+- F28: the status LED blinks while the fiber has no link, as on the F29.
+- The web page shows the model (F28 or F29) next to the MAC address.
+
+The status LED pins are now confirmed on a real F28 and F29. Settings are
+converted again: after saving twice in 0.13.1, an older version starts with its
+factory defaults.
+
 ## 0.13.0
 
 New, all switched off until you set them up:

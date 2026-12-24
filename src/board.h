@@ -19,7 +19,7 @@
 #define BOARD_FEC_NTX       1
 #define BOARD_TCP_NCONN     2
 #define BOARD_TCP_BUF       1536
-#define BOARD_NVLANS        16
+#define BOARD_NVLANS        8
 #endif
 
 /* RAM trimming knobs: boards with little RAM override these */

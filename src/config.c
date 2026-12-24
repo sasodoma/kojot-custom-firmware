@@ -162,7 +162,14 @@ struct config_v1 {
 };
 
 #define VLAN_OFF    ((unsigned)__builtin_offsetof(struct config, vlan))
+#define HEAD_V2     88u       /* version 2 had port[] here; the same up to this point */
 #define SAVED_MAX   64u       /* no board stores more VLANs than this */
+
+/* how much longer the current format is in front of vlan[] */
+static unsigned missing(const struct config *c)
+{
+    return c->version == 2 ? __builtin_offsetof(struct config, port) - HEAD_V2 : 0;
+}
 
 static const struct config *slot_ptr(int i)
 {
@@ -178,9 +185,9 @@ static int slot_valid(const struct config *c)
     if (c->version == 1) {
         if (c->size != sizeof(struct config_v1))
             return 0;
-    } else if (c->version == CFG_VERSION) {
-        unsigned n = c->size - VLAN_OFF - 4u;
-        if (c->size < VLAN_OFF + 4u || n % sizeof(struct vlan_cfg)
+    } else if (c->version == CFG_VERSION || c->version == 2) {
+        unsigned off = VLAN_OFF - missing(c) + 4u, n = c->size - off;
+        if (c->size < off || n % sizeof(struct vlan_cfg)
             || n / sizeof(struct vlan_cfg) > SAVED_MAX || c->size > CFG_SLOT_MAX)
             return 0;
     } else {
@@ -192,7 +199,7 @@ static int slot_valid(const struct config *c)
 /* copy a valid slot to cfg, converting the old format */
 static int slot_load(const struct config *s)
 {
-    const struct vlan_cfg *sv = (const struct vlan_cfg *)((const uint8_t *)s + VLAN_OFF);
+    const struct vlan_cfg *sv = (const struct vlan_cfg *)((const uint8_t *)s + VLAN_OFF - missing(s));
     unsigned i, n;
 
     cfg_defaults(&cfg);
@@ -214,11 +221,17 @@ static int slot_load(const struct config *s)
         memcpy(cfg.vlan, o->vlan, sizeof(o->vlan));
         return 0;
     }
-    n = (s->size - VLAN_OFF - 4u) / sizeof(struct vlan_cfg);
+    n = (s->size - (VLAN_OFF - missing(s)) - 4u) / sizeof(struct vlan_cfg);
     for (i = NVLANS; i < n; i++)
         if (sv[i].vid)
             return -1;                      /* more VLANs than this build can hold */
-    memcpy(&cfg, s, VLAN_OFF);
+    memcpy(&cfg, s, HEAD_V2);
+    if (s->version != 2) {
+        cfg.leds_off = s->leds_off;
+        memcpy(cfg.port, s->port, sizeof(cfg.port));
+    } else {
+        memcpy(cfg.port, (const uint8_t *)s + HEAD_V2, sizeof(cfg.port));
+    }
     memset(cfg.vlan, 0, sizeof(cfg.vlan));
     memcpy(cfg.vlan, sv, (n < NVLANS ? n : NVLANS) * sizeof(struct vlan_cfg));
     return 0;

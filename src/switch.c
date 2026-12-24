@@ -278,7 +278,7 @@ static void phy_apply(int fp, const struct port_cfg *pc)
 /* Registers of an optional feature are left at their reset values until
  * it is switched on for the first time; from then on they are always
  * written, so switching it off works too. */
-enum { USED_QOS = 1, USED_IN = 2, USED_OUT = 4, USED_IGMP = 8, USED_QINQ = 16 };
+enum { USED_QOS = 1, USED_IN = 2, USED_OUT = 4, USED_IGMP = 8, USED_QINQ = 16, USED_LEDS = 32 };
 static uint8_t used;
 
 static int feature(uint8_t which, int on)
@@ -407,6 +407,24 @@ static void vtu_program(const struct config *c)
     }
 }
 
+/* Port LEDs: each has a two-bit pattern, 0 = always off, 3 = by link and
+ * activity. The one for port 1 (PHY 0) is in its rule, those for ports
+ * 2-4 are together in LED_CTRL3. */
+static void leds_apply(const struct config *c)
+{
+    int chip, i;
+
+    if (!feature(USED_LEDS, c->leds_off))
+        return;
+    for (chip = 0; chip < 2; chip++) {
+        if (!switch_ok[chip])
+            continue;
+        for (i = 0; i < 3; i++)
+            ar_rmw(chip, AR_LED_CTRL0 + 4u * i, 0xC000C000u, c->leds_off ? 0 : 0xC000C000u);
+        ar_rmw(chip, AR_LED_CTRL3, 0x03FFFF00u, c->leds_off ? 0 : 0x03FFFF00u);
+    }
+}
+
 /* ------------------------------------------------- IGMP/MLD snooping */
 
 /* The switch chips do this in hardware: a join or leave seen on a port
@@ -510,6 +528,7 @@ static void igmp_poll(void)
 /* console: groups in the address table */
 void switch_mcast_dump(void)
 {
+#ifndef RAM_BUILD   /* every byte counts there */
     int chip, n;
 
     for (chip = 0; chip < 2; chip++) {
@@ -540,6 +559,7 @@ void switch_mcast_dump(void)
             printf("%s\n", (d2 & 0xFu) == ATU_STATIC ? "  fixed" : "");
         }
     }
+#endif
 }
 
 /* -------------------------------------------------------------- apply */
@@ -605,6 +625,7 @@ void switch_apply(const struct config *c)
             phy_apply(fp, pc);
     }
 
+    leds_apply(c);
     qos_apply(c);
     igmp_apply(c);
     vtu_program(c);

@@ -78,6 +78,11 @@
 #define FIBER_RESET_LOW_MS  100
 #define FIBER_RESET_WAIT_MS 500
 
+/* LEDs, low = on; both seen on a real unit. PTC7 (stock drives it low
+ * too) had no visible effect. */
+#define PIN_STATUS_LED      "PE4"
+#define PIN_PORT_LEDS       "PE5"      /* all port LEDs together */
+
 /* Static pin states the stock firmware sets: PTB1 low (purpose unknown) */
 #define BOARD_PINS_LOW      { "PB1", "PE4", "PE5", "PC7" }   /* stock 0x3510, 0x4A94 */
 

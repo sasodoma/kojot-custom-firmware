@@ -10,7 +10,7 @@ builds into `build/<board>/`:
 - `kojot-<board>-update.kfw`: the web update file (firmware for both slots)
 - `kojot-<board>-test-noconfirm.kfw`: the [update and fallback test](bdm.md#before-closing-the-case-test-update-and-fallback)
 - `kojot-<board>-<version>.img`: network installer (stock-format TFTP file)
-- F29 only: `kojot-f29-ram.bin` (RAM test image)
+- F29 only: `kojot-f29-ram.bin` (RAM test image, 8 VLANs, fewer buffers)
 
 Where the code differs per board: `src/board/f29.h` and `src/board/f28.h`
 hold pins, flash layout and buffer counts; `src/chip/mcf52258/` and

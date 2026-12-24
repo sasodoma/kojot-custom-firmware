@@ -36,7 +36,7 @@ static void eq(const char*what,uint32_t got,uint32_t want){
  if(got!=want){printf("FAIL %s: %08x, expected %08x\n",what,got,want);bad=1;}}
 #define R(c,a) regs[c][(a)/4]
 /* everything the optional features may touch */
-static void untouched(const char*when){static const uint16_t a[]={0x48,0x210,0x214,0x618,0x810,0x814,0x630,0x64c,0x664,0x670,0x688,0x6a0,0x830,0x844,0x890,0x89c,0x8b0,0x8ac,0xb04,0xb14,0xb54};
+static void untouched(const char*when){static const uint16_t a[]={0x48,0x50,0x5c,0x210,0x214,0x618,0x810,0x814,0x630,0x64c,0x664,0x670,0x688,0x6a0,0x830,0x844,0x890,0x89c,0x8b0,0x8ac,0xb04,0xb14,0xb54};
  int c,i;char n[60];for(c=0;c<2;c++)for(i=0;i<sizeof a/sizeof*a;i++){sprintf(n,"%s: chip %d reg %04x",when,c,a[i]);eq(n,R(c,a[i]),0);}}
 
 int main(int argc,char**argv){uint8_t mac[6]={0};int i,c;
@@ -98,4 +98,10 @@ int main(int argc,char**argv){uint8_t mac[6]={0};int i,c;
  eq("trunk",R(0,AR_PORT_VLAN1(5)),0x240);eq("MCU",R(0,AR_PORT_VLAN1(0)),0x240);
  cfg.qinq_tpid=0;switch_apply(&cfg);
  eq("QinQ off",R(0,0x48),0);eq("QinQ off",R(1,AR_PORT_VLAN1(0)),0x40);
+ /* LEDs, from the values the chips start with */
+ for(c=0;c<2;c++){R(c,0x50)=0xCC35CC35;R(c,0x5C)=0x03FFFF03;}
+ cfg.leds_off=1;switch_apply(&cfg);
+ for(c=0;c<2;c++){eq("LEDs off",R(c,0x50),0x0C350C35);eq("LEDs off",R(c,0x54),0x38333833);eq("LEDs off",R(c,0x58),0x0C000C00);eq("LEDs off",R(c,0x5C),3);}
+ cfg.leds_off=0;switch_apply(&cfg);
+ for(c=0;c<2;c++){eq("LEDs on",R(c,0x50),0xCC35CC35);eq("LEDs on",R(c,0x54),0xF833F833);eq("LEDs on",R(c,0x58),0xCC00CC00);eq("LEDs on",R(c,0x5C),0x03FFFF03);}
  printf(bad?"swtest FAILED\n":"swtest ok\n");return bad;}

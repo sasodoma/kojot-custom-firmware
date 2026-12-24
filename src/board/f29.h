@@ -69,10 +69,11 @@
 #define FIBER_RESET_LOW_MS  100
 #define FIBER_RESET_WAIT_MS 500
 
-/* Status LED: the stock firmware dims TC0 (PWM channel 0) steadily while the
- * fiber has link and pulses it while it is down. Which LED that is, and
- * that low means on, still has to be seen on a real unit. */
+/* LEDs, low = on. TC0 (PWM channel 0 in the stock firmware) is the status
+ * LED, seen on a real unit. TC1 (PWM channel 2) is taken to switch the port
+ * LEDs like PE5 does on the F28, not checked. */
 #define PIN_STATUS_LED      "TC0"
+#define PIN_PORT_LEDS       "TC1"
 
 /* Static pin states the stock firmware sets and we keep, purpose unknown */
 #define BOARD_PINS_LOW      { "TA2", "TC0", "TC1", "TI0" }

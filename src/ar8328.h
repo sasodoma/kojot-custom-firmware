@@ -17,8 +17,10 @@ int      ar_wait(int chip, uint32_t addr, uint32_t mask, uint32_t want);
 #define AR_PAD6             0x000C
 #define AR_MODULE_EN        0x0030
 #define AR_MIB_FUNC         0x0034
+#define AR_LED_CTRL0        0x0050
 #define AR_LED_CTRL1        0x0054
 #define AR_LED_CTRL2        0x0058
+#define AR_LED_CTRL3        0x005C
 #define AR_MAC_ADDR0        0x0060
 #define AR_MAC_ADDR1        0x0064
 #define AR_MAX_FRAME        0x0078

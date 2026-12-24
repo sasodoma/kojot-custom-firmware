@@ -332,8 +332,9 @@ static void json_config(struct buf *b)
         bputc(b, ']');
         first = 0;
     }
-    bprintf(b, "],\"nvl\":%u,\"qos\":[%u,%u],\"igmp\":[%u,%u],\"qinq\":[%u,%u]}", NVLANS,
-            cfg.qos, cfg.qos_weighted, cfg.igmp, cfg.igmp_router, cfg.qinq_tpid, cfg.qinq_customer);
+    bprintf(b, "],\"nvl\":%u,\"qos\":[%u,%u],\"igmp\":[%u,%u],\"qinq\":[%u,%u],\"leds\":%u}", NVLANS,
+            cfg.qos, cfg.qos_weighted, cfg.igmp, cfg.igmp_router, cfg.qinq_tpid, cfg.qinq_customer,
+            cfg.leds_off ? 0u : 1u);
 }
 
 /* ------------------------------------------------------------ handlers */
@@ -420,6 +421,8 @@ static const char *post_system(char *body)
             tmp.mgmt_vid = (uint16_t)num(v);
         } else if (streq(k, "fiber")) {
             tmp.fiber_mode = (uint8_t)num(v);
+        } else if (streq(k, "leds")) {
+            tmp.leds_off = num(v) ? 0 : 1;
         } else if (streq(k, "storm")) {
             uint32_t s = num(v);
             tmp.storm_kbps = (uint16_t)(s > 60000u ? 60000u : s);

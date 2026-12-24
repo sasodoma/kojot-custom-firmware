@@ -103,22 +103,26 @@ static void board_pins(void)
 #endif
 }
 
-/* Status LED: steady while the fiber has link (or is switched off in the
- * settings), blinking while it is down. */
+/* The LEDs on MCU pins, low = on (the switch chips drive the port LEDs
+ * themselves, see leds_apply() in switch.c). Status LED: steady while the
+ * fiber has link or is switched off in the settings, blinking while it is
+ * down. */
 static void led_poll(uint32_t now)
 {
-#ifdef PIN_STATUS_LED
-    static uint8_t lit = 2;
-    uint8_t want = port_state[PORT_FIBER].link || !cfg.port[PORT_FIBER].enabled || (now & 512u) ? 1 : 0;
+    static uint8_t last_status = 2, last_ports = 2;
+    uint8_t off = cfg.leds_off;
     struct gpio_pin p;
 
-    if (want != lit && !gpio_parse(PIN_STATUS_LED, &p)) {
-        lit = want;
-        gpio_write(&p, !lit);              /* low = on */
+    if (off != last_ports && !gpio_parse(PIN_PORT_LEDS, &p)) {
+        last_ports = off;
+        gpio_write(&p, off);
     }
-#else
-    (void)now;
-#endif
+    if (!off && cfg.port[PORT_FIBER].enabled && !port_state[PORT_FIBER].link)
+        off = !(now & 512u);
+    if (off != last_status && !gpio_parse(PIN_STATUS_LED, &p)) {
+        last_status = off;
+        gpio_write(&p, off);
+    }
 }
 
 static void print_ip(const char *label, const uint8_t *ip)
@@ -477,6 +481,7 @@ int main(void)
     else
         printf("no saved config, using defaults\n");
 
+    led_poll(0);
     mdio_init();
     if (switch_init(unit_mac))
         printf("WARNING: a switch chip did not answer; check 'info'\n");

@@ -55,11 +55,16 @@ On the F28, two things are easy to miss: the MCF51CN128 has input filters on
 every pin after reset, which swallow the 25 MHz MII clocks (set `PTAIFE` = 0x06 and
 `PTBIFE` = 0xF4), and PTE4, PTE5 and PTC7 must be low for the port LEDs to work.
 
-The stock F29 firmware dims an LED with PWM channel 0 on TC0: steady while the fiber has
-link, pulsing while it is down. Kojot uses that pin as the status LED, low = on. That TC0
-is the status LED, and that polarity, are not confirmed on a real switch. For the F28 the pin
-is unknown; `gpio PE4 1`, `gpio PE5 1` and `gpio PC7 1` on the console would show whether it
-is one of those three.
+LEDs, low = on:
+
+| | F28 | F29 |
+|---|---|---|
+| Status LED | PTE4 | TC0 (PWM channel 0 in the stock firmware) |
+| All port LEDs | PTE5 | probably TC1 (PWM channel 2), not checked |
+
+These were tried on real switches, except TC1. PTC7 on the F28 has no visible effect. The
+switch chips drive the single port LEDs and can turn them off too (`LED_CTRL0`-`3`);
+Kojot does both.
 
 ## Edge connector
 
