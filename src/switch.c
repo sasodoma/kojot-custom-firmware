@@ -220,7 +220,7 @@ static int init_chip(int chip)
 
     /* flood broadcast / unknown uni- and multicast to ports 0-5;
      * VLAN membership decides where they really go */
-    ar_write(chip, AR_FWD_CTRL1, (0x3Fu << 16) | (0x3Fu << 8) | 0x3Fu);
+    ar_write(chip, AR_FWD_CTRL1, (0x3Fu << 16) | (0x3Fu << 8) | 0x3Fu);   /* see flood_ctrl() */
 
     ar_write(chip, AR_MIB_FUNC, (1u << 24) | (1u << 20)); /* flush, keep on read */
     return 0;
@@ -246,7 +246,7 @@ int switch_init(const uint8_t *mac)
     return r;
 }
 
-/* ------------------------------------------------------------- apply */
+/* -------------------------------------------------- per-port settings */
 
 static void phy_apply(int fp, const struct port_cfg *pc)
 {
@@ -275,19 +275,87 @@ static void phy_apply(int fp, const struct port_cfg *pc)
     phy_last[fp][2] = bmcr;
 }
 
-static void set_rate(int chip, int port, uint32_t kbps, uint32_t types, uint32_t slot)
+/* Registers of an optional feature are left at their reset values until
+ * it is switched on for the first time; from then on they are always
+ * written, so switching it off works too. */
+enum { USED_QOS = 1, USED_IN = 2, USED_OUT = 4, USED_IGMP = 8, USED_QINQ = 16 };
+static uint8_t used;
+
+static int feature(uint8_t which, int on)
 {
-    uint32_t cir = kbps / 32u;
+    if (on)
+        used |= which;
+    return used & which;
+}
+
+/* The ingress meter has two buckets that work side by side: C counts the
+ * frame types in "types" (storm control, or the cap on the MCU's port),
+ * E counts everything (the port's bandwidth limit). */
+static void set_rate(int chip, int port, uint32_t kbps, uint32_t types, uint32_t slot, uint32_t in_limit)
+{
+    uint32_t cir = kbps / RATE_UNIT_KBPS, ctrl2 = 0;
 
     if (!kbps || !types) {
-        ar_write(chip, AR_ING_RATE2(port), 0);
         ar_write(chip, AR_ING_RATE0(port), (0x18u << 24) | (1u << 22) | 0x7FFF);
-        return;
+    } else {
+        if (cir < 1) cir = 1;
+        if (cir > 0x7FFE) cir = 0x7FFE;
+        ar_write(chip, AR_ING_RATE0(port), (0x18u << 24) | (slot << 22) | (4u << 15) | cir);
+        ctrl2 = types;
     }
-    if (cir < 1) cir = 1;
-    if (cir > 0x7FFE) cir = 0x7FFE;
-    ar_write(chip, AR_ING_RATE0(port), (0x18u << 24) | (slot << 22) | (4u << 15) | cir);
-    ar_write(chip, AR_ING_RATE2(port), types);
+    if (feature(USED_IN, in_limit != 0)) {
+        /* 1 ms slot; burst 16 KB, 32 KB from 10 Mbit/s, 128 KB from 100 Mbit/s */
+        uint32_t burst = in_limit * RATE_UNIT_KBPS >= 100000u ? 6u
+                       : in_limit * RATE_UNIT_KBPS >= 10000u ? 5u : 4u;
+        ar_write(chip, AR_ING_RATE1(port),
+                 (1u << 18) | (in_limit ? (burst << 15) | in_limit : 0x7FFFu));
+        if (in_limit)
+            ctrl2 |= 0xFFu;
+    }
+    ar_write(chip, AR_ING_RATE2(port), ctrl2);
+}
+
+/* egress limit for the whole port, programmed like the stock firmware does */
+static void set_egress_rate(int chip, int port, uint32_t limit)
+{
+    if (!feature(USED_OUT, limit != 0))
+        return;
+    ar_write(chip, AR_EG_RATE(port, 0), limit ? limit : 0x7FFFu);
+    ar_write(chip, AR_EG_RATE(port, 3), limit ? limit : 0x7FFFu);
+    ar_write(chip, AR_EG_RATE(port, 6), 0);
+    ar_write(chip, AR_EG_RATE(port, 7), (limit ? 1u << 3 : 0) | 2u);
+}
+
+/* Priority: 802.1p tag, or DSCP first and the tag for what isn't IP.
+ * Four queues everywhere: 1,2 lowest, then 0,3, then 4,5, then 6,7. The
+ * tag carries the priority over the trunk, and the second chip looks at
+ * the DSCP again. */
+static void qos_apply(const struct config *c)
+{
+    const uint32_t map = c->qos ? 0x33221001u : 0;
+    int chip, p, i;
+
+    if (!feature(USED_QOS, c->qos != QOS_OFF))
+        return;
+    for (chip = 0; chip < 2; chip++) {
+        if (!switch_ok[chip])
+            continue;
+        ar_write(chip, AR_WAN_QUEUE_MAP, map);
+        ar_write(chip, AR_LAN_QUEUE_MAP, map);
+        for (i = 0; i < 8; i++)                     /* DSCP / 8 = priority */
+            ar_write(chip, AR_TOS_MAP(i), (uint32_t)i * 0x11111111u);
+        for (p = 0; p <= TRUNK_PORT; p++) {
+            uint32_t v = (1u << 4) | (2u << 2);     /* the tag decides */
+            if (c->qos)
+                v |= 1u << 17;
+            if (c->qos == QOS_DSCP)
+                v = (v & ~(3u << 2)) | (1u << 16);  /* IP first, then the tag */
+            ar_write(chip, AR_PORT_PRI(p), v);
+            /* weights 1, 2, 4, 8 are the reset values */
+            ar_write(chip, AR_PORT_WRR(p), (c->qos_weighted ? 3u << 30 : 0)
+                     | (8u << 25) | (8u << 20) | (8u << 15) | (4u << 10) | (2u << 5) | 1u);
+        }
+    }
 }
 
 static void vtu_load(int chip, uint16_t vid, uint32_t func0)
@@ -339,28 +407,177 @@ static void vtu_program(const struct config *c)
     }
 }
 
+/* ------------------------------------------------- IGMP/MLD snooping */
+
+/* The switch chips do this in hardware: a join or leave seen on a port
+ * updates the address table and goes on to one port only, toward the
+ * multicast router. On the chip without the router that is the trunk.
+ *
+ * Joined groups age out like normal addresses (reset value: they never
+ * do), so without a router that keeps asking, a group falls back to being
+ * flooded instead of staying bound to old ports. */
+#define JOIN_NEW_EN     (1u << 28)
+#define JOIN_STATUS(x)  ((uint32_t)(x) << 20)
+
+static uint32_t flood_ctrl(const struct config *c, int chip)
+{
+    uint32_t v = (0x3Fu << 16) | (0x3Fu << 8) | 0x3Fu, dp;
+
+    if (c->igmp) {
+        dp = fp_chip(c->igmp_router) == chip ? 1u << fp_hwport(c->igmp_router) : 1u << TRUNK_PORT;
+        v |= dp << 24;
+    }
+    return v;
+}
+
+static void igmp_apply(const struct config *c)
+{
+    int chip;
+
+    if (!feature(USED_IGMP, c->igmp))
+        return;
+    for (chip = 0; chip < 2; chip++) {
+        uint32_t ports = c->igmp ? (chip ? 0x3Fu : 0x3Eu) : 0;     /* not the MCU's port */
+        uint32_t ack0 = 0, ack1 = 0;
+        int p;
+        if (!switch_ok[chip])
+            continue;
+        for (p = 0; p < 4; p++)
+            if (ports & (1u << p))
+                ack0 |= 6u << (8 * p);              /* join and leave */
+        for (p = 4; p < 6; p++)
+            if (ports & (1u << p))
+                ack1 |= 6u << (8 * (p - 4));
+        if (c->igmp)
+            ack1 |= 1u << 24;                       /* IGMPv3 / MLDv2 reports too */
+        ar_rmw(chip, AR_ARL_CTRL, JOIN_NEW_EN | JOIN_STATUS(0xF),
+               c->igmp ? JOIN_NEW_EN | JOIN_STATUS(7) : JOIN_STATUS(0xF));
+        ar_write(chip, AR_FWD_CTRL1, flood_ctrl(c, chip));
+        ar_write(chip, AR_FRAME_ACK0, ack0);
+        ar_write(chip, AR_FRAME_ACK1, ack1);
+    }
+}
+
+static void atu_load(int chip, uint16_t vid, const uint8_t *mac, uint32_t ports)
+{
+    if (ar_wait(chip, AR_ATU_FUNC, ATU_BUSY, 0))
+        return;
+    ar_write(chip, AR_ATU_DATA0, ((uint32_t)mac[2] << 24) | ((uint32_t)mac[3] << 16)
+                                 | ((uint32_t)mac[4] << 8) | mac[5]);
+    ar_write(chip, AR_ATU_DATA1, (ports << 16) | ((uint32_t)mac[0] << 8) | mac[1]);
+    ar_write(chip, AR_ATU_DATA2, ((uint32_t)vid << 8) | ATU_STATIC);
+    ar_write(chip, AR_ATU_FUNC, ATU_BUSY | ATU_LOAD);
+}
+
+/* Link-local control groups must reach every port whoever joined them
+ * (RFC 4541), but the chips treat them like any other group. So these are
+ * kept in the table with all ports, one written every 50 ms round and
+ * round, because a leave takes its port out of the entry. */
+static void igmp_poll(void)
+{
+    static const uint8_t groups[][6] = {
+        { 0x01, 0x00, 0x5E, 0x00, 0x00, 0x02 },     /* all routers */
+        { 0x01, 0x00, 0x5E, 0x00, 0x00, 0x05 },     /* OSPF */
+        { 0x01, 0x00, 0x5E, 0x00, 0x00, 0x06 },
+        { 0x01, 0x00, 0x5E, 0x00, 0x00, 0x12 },     /* VRRP */
+        { 0x01, 0x00, 0x5E, 0x00, 0x00, 0xFB },     /* mDNS */
+        { 0x01, 0x00, 0x5E, 0x00, 0x00, 0xFC },     /* LLMNR */
+        { 0x33, 0x33, 0x00, 0x00, 0x00, 0x02 },     /* all routers */
+        { 0x33, 0x33, 0x00, 0x00, 0x00, 0xFB },     /* mDNS */
+        { 0x33, 0x33, 0x00, 0x01, 0x00, 0x03 },     /* LLMNR */
+    };
+    static uint8_t g, v;
+    int chip;
+
+    if (!cfg.igmp || !(used & USED_IGMP))
+        return;
+    if (g >= sizeof(groups) / sizeof(groups[0])) {
+        g = 0;
+        v++;
+    }
+    while (v < NVLANS && !cfg.vlan[v].vid)
+        v++;
+    if (v >= NVLANS) {
+        v = 0;
+        return;
+    }
+    for (chip = 0; chip < 2; chip++)
+        if (switch_ok[chip])
+            atu_load(chip, cfg.vlan[v].vid, groups[g], 0x3Fu);
+    g++;
+}
+
+/* console: groups in the address table */
+void switch_mcast_dump(void)
+{
+    int chip, n;
+
+    for (chip = 0; chip < 2; chip++) {
+        uint32_t d0 = 0, d1 = 0, d2 = 0;
+        printf("chip %d multicast groups (ports 0-6):\n", chip);
+        for (n = 0; n < 2048; n++) {
+            int p;
+            if (ar_wait(chip, AR_ATU_FUNC, ATU_BUSY, 0))
+                break;
+            ar_write(chip, AR_ATU_DATA0, d0);
+            ar_write(chip, AR_ATU_DATA1, d1);
+            ar_write(chip, AR_ATU_DATA2, d2);
+            ar_write(chip, AR_ATU_FUNC, ATU_BUSY | ATU_NEXT);
+            if (ar_wait(chip, AR_ATU_FUNC, ATU_BUSY, 0))
+                break;
+            d0 = ar_rd(chip, AR_ATU_DATA0);
+            d1 = ar_rd(chip, AR_ATU_DATA1);
+            d2 = ar_rd(chip, AR_ATU_DATA2);
+            if (!(d2 & 0xFu))
+                break;
+            wdog_kick();
+            if (!(d1 & 0x100u))
+                continue;
+            printf("  vid %4u  %02x:%02x:%02x:%02x:%02x:%02x  ", (d2 >> 8) & 0xFFF, (d1 >> 8) & 0xFF,
+                   d1 & 0xFF, d0 >> 24, (d0 >> 16) & 0xFF, (d0 >> 8) & 0xFF, d0 & 0xFF);
+            for (p = 0; p < 7; p++)
+                printf("%c", (d1 >> (16 + p)) & 1 ? (char)('0' + p) : '-');
+            printf("%s\n", (d2 & 0xFu) == ATU_STATIC ? "  fixed" : "");
+        }
+    }
+}
+
+/* -------------------------------------------------------------- apply */
+
 void switch_apply(const struct config *c)
 {
     int fp, chip;
-    uint32_t base;
+    uint32_t base, core = 0;
+
+    /* QinQ: the chips' VLANs are the outer (service) tags. All ports but
+     * the customer ports read and write service tags; a customer port
+     * puts everything it receives, tagged or not, into its one VLAN and
+     * the customer's own tag travels inside. */
+    if (feature(USED_QINQ, c->qinq_tpid != 0)) {
+        if (c->qinq_tpid)
+            core = PV1_CORE_PORT;
+        for (chip = 0; chip < 2; chip++)
+            if (switch_ok[chip])
+                ar_write(chip, AR_SERVICE_TAG, c->qinq_tpid ? (1u << 17) | c->qinq_tpid : 0);
+    }
 
     for (chip = 0; chip < 2; chip++) {
         if (!switch_ok[chip])
             continue;
         /* trunk: member of everything, every VLAN tagged */
         ar_write(chip, AR_PORT_VLAN0(TRUNK_PORT), (1u << 16) | 1u);
-        ar_write(chip, AR_PORT_VLAN1(TRUNK_PORT), 1u << 6);
+        ar_write(chip, AR_PORT_VLAN1(TRUNK_PORT), PV1_PROPAGATE | core);
         ar_write(chip, AR_PORT_LOOKUP(TRUNK_PORT),
                  0x1Fu | LK_VLAN_SECURE | LK_STATE(LK_STATE_FORWARD) | LK_LEARN);
-        set_rate(chip, TRUNK_PORT, 0, 0, 0);
+        set_rate(chip, TRUNK_PORT, 0, 0, 0, 0);
     }
     if (switch_ok[0]) {
         /* CPU port: untagged in the management VLAN, rate limited */
         ar_write(0, AR_PORT_VLAN0(CPU_PORT), ((uint32_t)c->mgmt_vid << 16) | c->mgmt_vid);
-        ar_write(0, AR_PORT_VLAN1(CPU_PORT), 1u << 6);
+        ar_write(0, AR_PORT_VLAN1(CPU_PORT), PV1_PROPAGATE | core);
         ar_write(0, AR_PORT_LOOKUP(CPU_PORT),
                  0x3Eu | LK_VLAN_SECURE | LK_STATE(LK_STATE_FORWARD) | LK_LEARN);
-        set_rate(0, CPU_PORT, c->cpu_limit_kbps, 0xFF00u, 1);   /* all frame types, 1 ms slot */
+        set_rate(0, CPU_PORT, c->cpu_limit_kbps, 0xFF00u, 1, 0);   /* all frame types, 1 ms slot */
     }
 
     for (fp = 0; fp < NPORTS; fp++) {
@@ -372,24 +589,30 @@ void switch_apply(const struct config *c)
         if (!switch_ok[chip])
             continue;
         base = 0x3Fu & ~(1u << p);
-        ar_write(chip, AR_PORT_VLAN0(p), ((uint32_t)(pvid ? pvid : 1) << 16) | (pvid ? pvid : 1));
+        ar_write(chip, AR_PORT_VLAN0(p), ((uint32_t)pc->prio * ((1u << 29) | (1u << 13)))
+                 | ((uint32_t)(pvid ? pvid : 1) << 16) | (pvid ? pvid : 1));
         /* VLAN propagation on; no untagged VLAN -> accept tagged frames only */
-        ar_write(chip, AR_PORT_VLAN1(p), (1u << 6) | (pvid ? 0 : (1u << 2)));
+        ar_write(chip, AR_PORT_VLAN1(p), PV1_PROPAGATE | (pvid ? 0 : PV1_TAGGED_ONLY)
+                 | ((c->qinq_customer & (1u << fp)) ? 0 : core));
         ar_write(chip, AR_PORT_LOOKUP(p), base | LK_VLAN_SECURE | LK_LEARN
                  | LK_STATE(pc->enabled ? LK_STATE_FORWARD : LK_STATE_DISABLED));
         /* broadcast + unknown uni/multicast storm limit, 100 ms slot */
-        set_rate(chip, p, c->storm_kbps, (1u << 11) | (1u << 12) | (1u << 13), 3);
+        set_rate(chip, p, c->storm_kbps, (1u << 11) | (1u << 12) | (1u << 13), 3, pc->in_limit);
+        set_egress_rate(chip, p, pc->out_limit);
         if (fp == PORT_FIBER)
             fiber_set(c->fiber_mode, pc->enabled);
         else
             phy_apply(fp, pc);
     }
 
+    qos_apply(c);
+    igmp_apply(c);
     vtu_program(c);
     for (chip = 0; chip < 2; chip++)
         if (switch_ok[chip]) {
-            ar_wait(chip, AR_ATU_FUNC, 1u << 31, 0);
-            ar_write(chip, AR_ATU_FUNC, (1u << 31) | 4u);   /* flush learned entries */
+            ar_wait(chip, AR_ATU_FUNC, ATU_BUSY, 0);
+            /* learned addresses and joined groups; both come back by themselves */
+            ar_write(chip, AR_ATU_FUNC, ATU_BUSY | ((used & USED_IGMP) ? ATU_FLUSH_ALL : ATU_FLUSH_DYN));
         }
 }
 
@@ -494,6 +717,7 @@ void switch_poll(void)
         t_link = now;
         read_link(link_i);
         link_i = (uint8_t)((link_i + 1) % NPORTS);
+        igmp_poll();
     }
     if (now - t_mib >= 200u) {
         t_mib = now;

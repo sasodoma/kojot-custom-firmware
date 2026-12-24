@@ -56,6 +56,8 @@
 #define BOARD_FEC_NRX       4
 #define BOARD_FEC_NTX       1
 #define BOARD_TCP_NCONN     3
+#define BOARD_TCP_BUF       1792       /* the status page with every counter at its longest */
+#define BOARD_NVLANS        16
 
 /* MDIO: FEC MDC/MDIO on PTA2/PTA1, both AR8328s behind the same muxes as
  * on the F29, selected by PTC1 (QFN 22): low = chip 0, high = chip 1. */

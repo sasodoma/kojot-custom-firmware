@@ -93,6 +93,7 @@ static void boot(const char *name)
     net_configure();
 }
 
+void tftp_poll(void){} void tftp_arp(const uint8_t*i,const uint8_t*m){} void tftp_input(const uint8_t*e,const uint8_t*i,const uint8_t*u,uint16_t l){}
 int main(void)
 {
     int n;

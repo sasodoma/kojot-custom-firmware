@@ -36,9 +36,11 @@ jobs:
 
       - name: Test on the host
         run: |
-          make -C test BOARD="$BOARD" swtest bootsim dhcptest
+          make -C test BOARD="$BOARD" swtest bootsim dhcptest cfgtest tapserver
           ./test/swtest
+          ./test/cfgtest
           ./test/dhcptest
+          sudo python3 test/webtest.py "$BOARD" "build/$BOARD/kojot-$BOARD-update.kfw"
           ./test/bootsim "build/$BOARD/kojot-$BOARD-flash.bin" | tee bootsim.log
           grep -q '^slot A: valid' bootsim.log
           grep -q '^power-on 0: start A' bootsim.log
@@ -67,7 +69,7 @@ jobs:
       - name: Put the script and both images in one folder
         run: |
           mkdir kojot-flasher
-          cp tools/kojot-flash.py images/*/kojot-f28-*.img images/*/kojot-f29-*.img kojot-flasher/
+          cp tools/kojot-flash.py tools/kojot-admin.py images/*/kojot-f28-*.img images/*/kojot-f29-*.img kojot-flasher/
           ls -l kojot-flasher
 
       - name: Test against a simulated switch

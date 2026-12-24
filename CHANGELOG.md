@@ -2,6 +2,34 @@
 
 The section of a version becomes the description of its release on GitHub.
 
+## 0.13.0
+
+New, all switched off until you set them up:
+
+- **Priority (QoS)** from the VLAN tag (802.1p) or the IP header (DSCP), with
+  four queues per port and a default priority per port.
+- **Bandwidth limit** per port, separately for each direction.
+- **IGMP and MLD snooping**: multicast goes only to the ports that asked for it.
+- **QinQ**: customer ports whose traffic is carried in an outer VLAN tag.
+
+Also new:
+
+- The settings can be saved to a text file, edited, and loaded into the same or
+  another switch.
+- Firmware updates can be fetched from a TFTP server.
+- `kojot-admin.py` updates, backs up and sets up many switches in one go.
+- Up to 64 VLANs on the F29 (still 16 on the F28).
+- F29: the status LED blinks while the fiber has no link. The LED's pin was read
+  from the stock firmware and has not been seen on a real switch.
+- Console: `mcast`, `tftp`, and `gpio` can drive a pin.
+- F28: the status page no longer runs out of room when the counters get long.
+
+Saved settings are kept. If the switch goes back to 0.12 after you saved settings
+twice in 0.13, 0.12 starts with its factory defaults, because it cannot read the
+new format.
+
+The new switch functions have been tested on a PC only, not on real hardware yet.
+
 ## 0.12.1
 
 - The uptime no longer goes back to 0 after 49.7 days. It is now a 64-bit count

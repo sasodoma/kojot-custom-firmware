@@ -6,7 +6,7 @@ The short version is in the [README](../README.md). This page has the details.
 
 - 8 copper ports (LAN1-8) + fiber uplink, the two AR8328s joined by the
   port 5 trunk (always tagged, carries every VLAN).
-- 802.1Q VLANs: up to 16, each port untagged in one VLAN (its PVID) and
+- 802.1Q VLANs: up to 16 on the F28 and 64 on the F29, each port untagged in one VLAN (its PVID) and
   tagged in any others. Default: everything untagged in VLAN 1.
 - Per port: enable/disable, speed (auto, 10/100 half/full, 1000 full),
   flow control, a name; link/speed and RX/TX byte, error and broadcast
@@ -14,6 +14,10 @@ The short version is in the [README](../README.md). This page has the details.
 - Fiber: auto (tries 1000BASE-X and 100BASE-FX in turn every 5 s until a
   link comes up, as stock did), or fixed 1000 / 100.
 - Broadcast/multicast/unknown-unicast storm limit per port (off by default).
+- [Priority, bandwidth limits, IGMP/MLD snooping and QinQ](#traffic), all off by
+  default. While they are off, the switch chips are set up exactly as in 0.12.
+- F29: the status LED is steady while the fiber has link (or is disabled) and
+  blinks while it is down. Its pin and polarity come from reading the stock firmware.
 - Fixes for the stock failures:
   - A watchdog that really resets the chip (~3 s on the F29, 1 s on the F28). Stock used the core
     watchdog in interrupt mode and fed it from the tick interrupt, so a hung
@@ -28,7 +32,7 @@ The short version is in the [README](../README.md). This page has the details.
 
 The address comes from DHCP (hostname `kojot-switch`). If no server answers,
 after about 35 s it is `http://192.168.1.215/` (mask /24, gateway 192.168.1.1).
-Login **admin / admin**. Tabs: Status, Ports, VLANs, System. Changes are applied
+Login **admin / admin**. Tabs: Status, Ports, VLANs, Traffic, System. Changes are applied
 at once but are only kept after **Save** (the page says when something is
 unsaved). System tab: hostname, password, DHCP or static IP, management
 VLAN, fiber mode, storm limit, reboot, clear counters, defaults (defaults
@@ -50,6 +54,98 @@ Only one request per TCP connection, 6 connections at a time (3 on the
 F28). Requests that change things need the `X-Kojot: 1` header,
 which the page sends, so a link on another site can't change the switch.
 
+## Traffic
+
+### Priority (QoS)
+
+Matters only when a port has more to send than fits. Every port has four queues;
+priorities 1 and 2 are lowest, then 0 and 3, then 4 and 5, then 6 and 7.
+
+- **Priority from**: the VLAN tag (802.1p), or the IP header (DSCP / IPv6 traffic
+  class, divided by 8) with the tag for everything that is not IP.
+- **When a port is full**: either the highest priority always goes first, or the
+  queues share the port 8:4:2:1 so that none is starved.
+- The **Priority** column on the Ports tab is for frames that arrive without a tag.
+  It is also written into the tag when such a frame leaves on a tagged port.
+
+### Bandwidth limits
+
+**Limit in** on the Ports tab is what the connected device may send, **limit out**
+what it gets, in Mb/s. The switch works in steps of 32 kbit/s. When "in" is
+exceeded and flow control is on, the switch first asks the device to pause, then
+drops. The storm limit works independently of it.
+
+### IGMP/MLD snooping
+
+The switch chips watch for devices joining and leaving multicast groups (IGMPv1-3,
+MLDv1-2) and send a joined group only to those ports.
+
+- It needs a **querier** in the VLAN: normally the router, which asks every two
+  minutes who still wants what. Set **Multicast router on** to the port it is behind.
+- Groups nobody has joined still go to every port, as without snooping. A joined
+  group that is not renewed for about 5 minutes becomes such a group again.
+- Local control groups (routers, OSPF, VRRP, mDNS, LLMNR) always go to every port.
+- When a device leaves, its port is cut off at once. If two devices share the port
+  through another switch, the second one misses the group until the router asks again.
+- LAN1-4 and the fiber are on one switch chip, LAN5-8 on the other, and a join is only
+  passed on toward the router. A multicast **source** should therefore be on the
+  router's side. A source on a LAN port of the chip without the router reaches
+  receivers on the other chip only while no port on its own chip has joined the group.
+- Applying any settings forgets the joined groups; they come back with the next query.
+
+`mcast` on the console lists the groups the chips know.
+
+### QinQ
+
+For carrying a customer's VLANs through your network inside one VLAN of yours.
+
+1. On the VLANs tab, make a VLAN for the customer: **U** on the customer's port,
+   **T** on the port toward the other side (usually the fiber).
+2. On the Traffic tab, choose the outer tag type and tick the customer's port.
+
+Everything the customer sends, with or without tags, then leaves the other port with
+your VLAN as an extra outer tag, and the customer's own tags are untouched. A customer
+port must be untagged in exactly one VLAN and tagged in none.
+
+While QinQ is on, **every** tagged port uses the chosen outer tag type. With 88a8 or
+9100, a normal VLAN device (tag type 8100) on a tagged port no longer understands the
+switch; if you need both, choose 8100. The management page stays reachable on
+untagged ports of the management VLAN.
+
+## Settings file (System tab)
+
+**Download** gives a text file with all settings except the password, one per line, and
+notes on the format at the end. Edit it if you like and **Load** it into this or another
+switch. Lines you delete keep their current setting, so a file with only
+
+```
+igmp=on
+LAN3=on,auto,on,5,0,100000,camera
+```
+
+changes just that. The `vlan=` lines are the exception: together they replace the whole
+VLAN table. If a line is wrong, the switch says which one and changes nothing. Loaded
+settings are applied but not saved. `pw=` sets a new password.
+
+A file from an F29 with more than 16 VLANs does not fit an F28.
+
+## Many switches at once
+
+`tools/kojot-admin.py` (also in `kojot-flasher.zip`) runs on a PC with Python 3 and
+uses the web page's functions, so nothing has to be prepared on the switches:
+
+```
+python kojot-admin.py status 192.168.1.20-35
+python kojot-admin.py update kojot-f28-update.kfw kojot-f29-update.kfw 192.168.1.20-35
+python kojot-admin.py export backup @switches.txt
+python kojot-admin.py load settings.txt @switches.txt
+```
+
+It asks for the password (all switches need the same one), does one switch after another
+and stops at the first that fails. `update` waits until each switch runs the new version.
+`load` saves the settings too, and leaves out hostname, address and password lines
+unless told otherwise. `--help` shows the rest.
+
 ## Firmware box (System tab)
 
 - **Download flash backup**: the whole internal flash (512 KB on the
@@ -63,6 +159,9 @@ which the page sends, so a link on another site can't change the switch.
   makes it the newest slot and restarts. The running firmware is never
   touched, so a bad or interrupted upload changes nothing (the page says
   so).
+- **From a TFTP server**: enter the server's address and the file name; the switch
+  fetches the same `.kfw` file itself. Everything else works the same way. The
+  switch must have an address and, for a server in another network, a gateway.
 - After the restart the new firmware is **on trial**. Opening the web UI
   with the password confirms it (the page does that by itself after an
   update, it keeps polling until the switch is back). If the new firmware
@@ -70,6 +169,9 @@ which the page sends, so a link on another site can't change the switch.
   restarts; after 3 such starts the bootloader goes back to the previous
   firmware, which then marks the failed slot bad. Worst case that takes
   about 15 minutes. A power cycle during the trial counts from 0 again.
+- Settings saved by 0.12 are converted. The first save in 0.13 leaves the 0.12 copy in
+  place, so going back to 0.12 finds it; after the second save 0.12 would start with
+  factory defaults.
 - The console `info` shows which slot runs, whether it is confirmed, and
   what the other slot holds.
 
@@ -81,6 +183,7 @@ On the edge connector, both boards: 3.3 V UART (B9 = TX, T9 = RX, T1 = GND), 115
 ```
 info                        firmware, clock, IP, counters
 ports | vlans | vtu         port status, VLAN config, switch VLAN table
+mcast                       multicast groups in the switch address table
 ip dhcp | ip <a.b.c.d> <mask> [gw]   set management IP (applied, not saved)
 mgmt <vid>                  management VLAN
 passwd [pw]                 web password (empty = no login)
@@ -88,7 +191,8 @@ save [force] | defaults | reboot
 sw r <chip> <reg> | sw w <chip> <reg> <val>     AR8328 registers
 mii r <bus> <phy> <reg> | mii w <bus> <phy> <reg> <val>
 md <addr> [len] | mw <addr> <val>  memory (32-bit)
-gpio                        GPIO dump
+gpio | gpio <pin> <0|1>     GPIO dump / drive a pin, e.g. gpio PE4 1
+tftp <server> <file>        firmware update from a TFTP server
 ```
 
 If you lose the web login: `passwd newpw`, `save` on the console.

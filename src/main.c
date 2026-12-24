@@ -19,6 +19,7 @@
 #include "tcp.h"
 #include "app.h"
 #include "fwupdate.h"
+#include "tftp.h"
 
 uint8_t cfg_dirty;
 static uint8_t unit_mac[6];
@@ -102,6 +103,24 @@ static void board_pins(void)
 #endif
 }
 
+/* Status LED: steady while the fiber has link (or is switched off in the
+ * settings), blinking while it is down. */
+static void led_poll(uint32_t now)
+{
+#ifdef PIN_STATUS_LED
+    static uint8_t lit = 2;
+    uint8_t want = port_state[PORT_FIBER].link || !cfg.port[PORT_FIBER].enabled || (now & 512u) ? 1 : 0;
+    struct gpio_pin p;
+
+    if (want != lit && !gpio_parse(PIN_STATUS_LED, &p)) {
+        lit = want;
+        gpio_write(&p, !lit);              /* low = on */
+    }
+#else
+    (void)now;
+#endif
+}
+
 static void print_ip(const char *label, const uint8_t *ip)
 {
     printf("%s%u.%u.%u.%u", label, ip[0], ip[1], ip[2], ip[3]);
@@ -177,8 +196,12 @@ static char line[96];
 static int llen;
 
 static const char help_text[] =
+#ifdef RAM_BUILD    /* every byte counts there */
+    "commands: see show_* and run_cmd() in src/main.c\n";
+#else
     "info                        firmware, clock, IP, counters\n"
     "ports | vlans | vtu         port status, VLAN config, switch VLAN table\n"
+    "mcast                       multicast groups in the switch address table\n"
     "ip dhcp | ip <a.b.c.d> <mask> [gw]   set management IP (applied, not saved)\n"
     "mgmt <vid>                  management VLAN\n"
     "passwd [pw]                 web password (empty = no login)\n"
@@ -186,12 +209,14 @@ static const char help_text[] =
     "sw r <chip> <reg> | sw w <chip> <reg> <val>     AR8328 registers\n"
     "mii r <bus> <phy> <reg> | mii w <bus> <phy> <reg> <val>\n"
     "md <addr> [len] | mw <addr> <val>  memory (32-bit)\n"
-    "gpio                        GPIO dump\n"
+    "gpio | gpio <pin> <0|1>     GPIO dump / drive a pin, e.g. gpio PE4 1\n"
+    "tftp <server> <file>        firmware update from a TFTP server\n"
     "fecloop                     FEC internal loopback test\n"
 #ifdef CHIP_MCF51CN
     "miiprobe                    sample the MII pins (are the clocks there?)\n"
 #endif
     "wdtest                      hang on purpose to test the watchdog reset\n";
+#endif
 
 static void cmd_ip(int argc, char **argv)
 {
@@ -239,6 +264,13 @@ static void run_cmd(int argc, char **argv)
         show_vlans();
     } else if (streq(cmd, "vtu")) {
         switch_vtu_dump();
+    } else if (streq(cmd, "mcast")) {
+        switch_mcast_dump();
+    } else if (streq(cmd, "tftp") && argc == 3) {
+        uint8_t sip[4];
+        const char *err = parse_ip(argv[1], sip) ? "bad server address" : tftp_start(sip, argv[2]);
+        if (err)
+            printf("%s\n", err);
     } else if (streq(cmd, "ip")) {
         cmd_ip(argc, argv);
     } else if (streq(cmd, "mgmt") && argc == 2) {
@@ -319,6 +351,12 @@ static void run_cmd(int argc, char **argv)
         printf("\n");
     } else if (streq(cmd, "mw") && argc >= 3) {
         REG32(a & ~3u) = b;
+    } else if (streq(cmd, "gpio") && argc == 3) {
+        struct gpio_pin gp;
+        if (gpio_parse(argv[1], &gp))
+            printf("no such pin\n");
+        else
+            gpio_output(&gp, (int)b);
     } else if (streq(cmd, "gpio")) {
         gpio_dump();
     } else if (streq(cmd, "fecloop")) {
@@ -463,6 +501,7 @@ int main(void)
         switch_poll();
         console_poll();
         fw_poll();
+        led_poll(now);
 
         if (now - t_fec >= 100u) {
             t_fec = now;

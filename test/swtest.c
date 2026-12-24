@@ -1,27 +1,101 @@
-/* Host test: runs switch.c against a fake register file and prints the VTU entries. */
+/* Host test: runs switch.c against a fake register file and checks what the
+ * features write. With an argument it prints every register write instead,
+ * for comparing two versions of switch.c. */
 #include <stdint.h>
 #include <string.h>
 #include <stdarg.h>
+#include <stdio.h>
 #include "config.h"
 #include "switch.h"
 #include "ar8328.h"
 #include "gpio.h"
 #include "sys.h"
 struct status_block __status_block; uint32_t sys_hz=80000000, bus_hz=40000000;
-static uint32_t regs[2][0x2000];
+static uint32_t regs[2][0x2000], now, vtu[2][4096];
+static int trace, bad, writes;
+static struct { uint32_t d0, d1, d2; } atu[2][64]; static int natu[2];
 int ar_read(int c,uint32_t a,uint32_t*v){*v=regs[c][a/4]; if(a==0)*v=0x1202; return 0;}
-int ar_write(int c,uint32_t a,uint32_t v){ if(a==AR_VTU_FUNC1 && (v&7)==2) printf("chip%d VTU load vid %u func0 %08x\n",c,(v>>16)&0xfff,regs[c][AR_VTU_FUNC0/4]); regs[c][a/4]=v&~(1u<<31); return 0;}
+int ar_write(int c,uint32_t a,uint32_t v){
+ writes++;
+ if(trace)printf("%d %04x %08x\n",c,a,v);
+ if(a==AR_VTU_FUNC1 && (v&7)==1) memset(vtu[c],0,sizeof vtu[c]);
+ if(a==AR_VTU_FUNC1 && (v&7)==2) vtu[c][(v>>16)&0xfff]=regs[c][AR_VTU_FUNC0/4];
+ if(a==AR_ATU_FUNC && (v&15)==1) natu[c]=0;
+ if(a==AR_ATU_FUNC && (v&15)==2 && natu[c]<64){atu[c][natu[c]].d0=regs[c][0x600/4];atu[c][natu[c]].d1=regs[c][0x604/4];atu[c][natu[c]++].d2=regs[c][0x608/4];}
+ regs[c][a/4]=v&((a==AR_VTU_FUNC1||a==AR_ATU_FUNC)?~(1u<<31):~0u); return 0;}
 uint32_t ar_rd(int c,uint32_t a){uint32_t v;ar_read(c,a,&v);return v;}
-void ar_rmw(int c,uint32_t a,uint32_t cl,uint32_t s){regs[c][a/4]=(regs[c][a/4]&~cl)|s;}
+void ar_rmw(int c,uint32_t a,uint32_t cl,uint32_t s){ar_write(c,a,(regs[c][a/4]&~cl)|s);}
 int ar_wait(int c,uint32_t a,uint32_t m,uint32_t w){return 0;}
 int mdio_read(int b,int p,int r,uint16_t*v){*v=0;return 0;} int mdio_write(int b,int p,int r,uint16_t v){return 0;}
 int phy_dbg_write(int b,int p,uint16_t r,uint16_t v){return 0;} int phy_mmd_write(int b,int p,uint16_t d,uint16_t r,uint16_t v){return 0;}
 int gpio_parse(const char*s,struct gpio_pin*p){return 0;} void gpio_output(const struct gpio_pin*p,int l){} void gpio_write(const struct gpio_pin*p,int l){}
-void mdelay(uint32_t m){} uint32_t millis(void){return 0;} uint32_t micros(void){return 0;}
-void printf_(const char*f,...){va_list a;va_start(a,f);vprintf(f,a);va_end(a);}
+void mdelay(uint32_t m){} uint32_t millis(void){return now;} uint32_t micros(void){return 0;} void wdog_kick(void){}
+void printf_(const char*f,...){va_list a;if(trace)return;va_start(a,f);vprintf(f,a);va_end(a);}
 
-int main(){uint8_t mac[6]={0};cfg_defaults(&cfg);switch_init(mac);switch_apply(&cfg);
- printf("chip0 lookup p0 %08x p1 %08x p5 %08x | vlan0 p0 %08x vlan1 p1 %08x | rate cpu %08x %08x\n",regs[0][AR_PORT_LOOKUP(0)/4],regs[0][AR_PORT_LOOKUP(1)/4],regs[0][AR_PORT_LOOKUP(5)/4],regs[0][AR_PORT_VLAN0(0)/4],regs[0][AR_PORT_VLAN1(1)/4],regs[0][AR_ING_RATE0(0)/4],regs[0][AR_ING_RATE2(0)/4]);
+static void eq(const char*what,uint32_t got,uint32_t want){
+ if(got!=want){printf("FAIL %s: %08x, expected %08x\n",what,got,want);bad=1;}}
+#define R(c,a) regs[c][(a)/4]
+/* everything the optional features may touch */
+static void untouched(const char*when){static const uint16_t a[]={0x48,0x210,0x214,0x618,0x810,0x814,0x630,0x64c,0x664,0x670,0x688,0x6a0,0x830,0x844,0x890,0x89c,0x8b0,0x8ac,0xb04,0xb14,0xb54};
+ int c,i;char n[60];for(c=0;c<2;c++)for(i=0;i<sizeof a/sizeof*a;i++){sprintf(n,"%s: chip %d reg %04x",when,c,a[i]);eq(n,R(c,a[i]),0);}}
+
+int main(int argc,char**argv){uint8_t mac[6]={0};int i,c;
+ trace=argc>1;
+ cfg_defaults(&cfg);switch_init(mac);switch_apply(&cfg);
+ if(!trace)untouched("defaults");
+ eq("CPU port lookup",R(0,AR_PORT_LOOKUP(0)),0x0014033E);
+ eq("CPU port cap",R(0,AR_ING_RATE0(0)),(0x18u<<24)|(1u<<22)|(4u<<15)|625);
+ eq("VLAN 1 chip 0",vtu[0][1],VTU0_VALID|VTU0_IVL|VTU0_EG(0,1)|VTU0_EG(1,1)|VTU0_EG(2,1)|VTU0_EG(3,1)|VTU0_EG(4,1)|VTU0_EG(5,2)|VTU0_EG(6,3));
  cfg.vlan[1].vid=10;cfg.vlan[1].untagged=0x0C;cfg.vlan[1].tagged=0x100;cfg.vlan[0].untagged=0x1F3;cfg.port[4].enabled=0;cfg.mgmt_vid=10;cfg.storm_kbps=1024;
  switch_apply(&cfg);
- printf("chip1 vlan0 p3 %08x lookup LAN5(chip0 p1) %08x rate %08x %08x\n",regs[1][AR_PORT_VLAN0(3)/4],regs[0][AR_PORT_LOOKUP(1)/4],regs[0][AR_ING_RATE0(1)/4],regs[0][AR_ING_RATE2(1)/4]);}
+ if(trace)return 0;
+ untouched("VLANs and storm control");
+ eq("LAN3 PVID",R(1,AR_PORT_VLAN0(3)),0x000A000A);
+ eq("LAN5 off",R(0,AR_PORT_LOOKUP(1)),0x0010033D);
+ eq("storm rate",R(0,AR_ING_RATE0(1)),(0x18u<<24)|(3u<<22)|(4u<<15)|32);
+ eq("storm types",R(0,AR_ING_RATE2(1)),0x3800);
+
+ /* bandwidth limits next to storm control: LAN5 in 10 Mbit/s, LAN1 out 100 */
+ cfg_set_limit(&cfg.port[4].in_limit,10000);cfg_set_limit(&cfg.port[0].out_limit,100000);switch_apply(&cfg);
+ eq("storm rate kept",R(0,AR_ING_RATE0(1)),(0x18u<<24)|(3u<<22)|(4u<<15)|32);
+ eq("in limit",R(0,AR_ING_RATE1(1)),(1u<<18)|(5u<<15)|313);
+ eq("in types",R(0,AR_ING_RATE2(1)),0x38FF);
+ eq("CPU port types",R(0,AR_ING_RATE2(0)),0xFF00);
+ eq("out CIR",R(1,0x8B0),3125);eq("out EIR",R(1,0x8BC),3125);eq("out on",R(1,0x8CC),0xA);
+ eq("other port out",R(1,0x8D0),0x7FFF);eq("other port out off",R(1,0x8EC),2);
+ cfg.port[4].in_limit=cfg.port[0].out_limit=0;cfg.storm_kbps=0;switch_apply(&cfg);
+ eq("in off",R(0,AR_ING_RATE2(1)),0);eq("out off",R(1,0x8CC),2);eq("out CIR off",R(1,0x8B0),0x7FFF);
+
+ /* priority */
+ cfg.qos=QOS_TAG;cfg.port[2].prio=5;switch_apply(&cfg);
+ for(c=0;c<2;c++){eq("queue map",R(c,0x810),0x33221001);eq("queue map LAN",R(c,0x814),0x33221001);
+  for(i=0;i<6;i++){eq("tag priority",R(c,AR_PORT_PRI(i)),0x20018);eq("strict",R(c,AR_PORT_WRR(i))>>30,0);}}
+ eq("port priority",R(1,AR_PORT_VLAN0(3)),0xA00AA00A);
+ cfg.qos=QOS_DSCP;cfg.qos_weighted=1;switch_apply(&cfg);
+ eq("DSCP first",R(1,AR_PORT_PRI(5)),0x30010);eq("DSCP 46",R(0,AR_TOS_MAP(5)),0x55555555);eq("weighted",R(1,AR_PORT_WRR(5)),0xC0000000|(8u<<25)|(8u<<20)|(8u<<15)|(4u<<10)|(2u<<5)|1);
+ cfg.qos=0;cfg.qos_weighted=0;switch_apply(&cfg);
+ eq("priority off",R(1,AR_PORT_PRI(5)),0x18);eq("queue map off",R(0,0x810),0);
+
+ /* snooping, router on the fiber (chip 1 port 0) */
+ cfg.igmp=1;R(0,0x618)=R(1,0x618)=0x00F8002B;switch_apply(&cfg);
+ eq("join port chip 0",R(0,0x624),0x203F3F3F);eq("join port chip 1",R(1,0x624),0x013F3F3F);
+ eq("ack0 chip 0",R(0,0x210),0x06060600);eq("ack0 chip 1",R(1,0x210),0x06060606);
+ eq("ack1",R(0,0x214),0x01000606);eq("learning",R(0,0x618),0x1078002B);
+ for(i=0;i<9*2;i++){now+=50;switch_poll();}
+ eq("fixed groups chip 0",natu[0],18);eq("fixed groups chip 1",natu[1],18);
+ eq("224.0.0.2",atu[0][0].d0,0x5E000002);eq("224.0.0.2",atu[0][0].d1,0x003F0100);eq("vid 1",atu[0][0].d2,0x10F);
+ eq("ff02::1:3",atu[1][8].d0,0x00010003);eq("ff02::1:3",atu[1][8].d1,0x003F3333);eq("vid 10",atu[1][9].d2,0xA0F);
+ cfg.igmp_router=5;switch_apply(&cfg);   /* LAN6 = chip 0 port 2 */
+ eq("join port chip 0",R(0,0x624)>>24,4);eq("join port chip 1",R(1,0x624)>>24,0x20);
+ cfg.igmp=0;switch_apply(&cfg);
+ eq("snooping off",R(0,0x624),0x003F3F3F);eq("ack off",R(1,0x210),0);eq("ack off",R(1,0x214),0);eq("learning off",R(1,0x618),0x00F8002B);
+ eq("table flushed",natu[0],0);i=writes;now+=50;switch_poll();eq("no more groups",natu[0],0);
+
+ /* QinQ: LAN3 is a customer in VLAN 10, fiber carries it with an outer tag */
+ cfg.qinq_tpid=0x88A8;cfg.qinq_customer=0x004;switch_apply(&cfg);
+ eq("service tag",R(0,0x48),0x288A8);eq("service tag",R(1,0x48),0x288A8);
+ eq("customer port",R(1,AR_PORT_VLAN1(3)),0x40);eq("fiber",R(1,AR_PORT_VLAN1(0)),0x240);
+ eq("trunk",R(0,AR_PORT_VLAN1(5)),0x240);eq("MCU",R(0,AR_PORT_VLAN1(0)),0x240);
+ cfg.qinq_tpid=0;switch_apply(&cfg);
+ eq("QinQ off",R(0,0x48),0);eq("QinQ off",R(1,AR_PORT_VLAN1(0)),0x40);
+ printf(bad?"swtest FAILED\n":"swtest ok\n");return bad;}

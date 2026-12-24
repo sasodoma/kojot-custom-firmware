@@ -38,7 +38,7 @@ SECTIONS
 
     ASSERT(SIZEOF(.vectors) == 0x200, "vector table must be 128 entries")
     ASSERT(__image_end <= SLOT_BASE + 0xF000 - 16, "firmware too large for a slot")
-    ASSERT(__bss_end <= 0x00804000, "RAM too full: leave at least 7.75 KB for the stack")
+    ASSERT(__bss_end <= 0x00804700, "RAM too full: leave 6 KB for the stack (longest call chain: 1.3 KB)")
     __stack_top = 0x00805F00;
     __status_block = 0x00805F00;
     __vectors_ram = 0x00800000;

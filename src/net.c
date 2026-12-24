@@ -1,7 +1,8 @@
 /*
  * Minimal IPv4 host: Ethernet, ARP (replies, plus probes for the fallback
  * address), ICMP echo, UDP for the DHCP client, and dispatch to TCP. Replies go to the MAC address the
- * request came from, so no ARP cache is needed: the switch only answers.
+ * request came from, so no ARP cache is needed: the switch only answers
+ * (the TFTP client, the one exception, looks up its server itself).
  */
 #include "board.h"
 #include "sys.h"
@@ -11,6 +12,7 @@
 #include "fec.h"
 #include "net.h"
 #include "tcp.h"
+#include "tftp.h"
 
 uint8_t net_mac[6];
 uint8_t net_ip[4], net_mask[4], net_gw[4];
@@ -156,6 +158,8 @@ static void arp_input(const uint8_t *eth, const uint8_t *a, uint16_t len)
         return;
     net_cnt.arp_rx++;
     fallback_arp_check(be16(a + 6), a + 8, a + 14, a + 24);
+    if (be16(a + 6) == 2)
+        tftp_arp(a + 14, a + 8);
     if (be16(a + 6) == 1 && have_ip() && memcmp(a + 24, net_ip, 4) == 0)
         send_arp(2, net_ip, a + 8, a + 14, a + 8);
 }
@@ -164,6 +168,12 @@ static void gratuitous_arp(void)
 {
     if (have_ip())
         send_arp(1, net_ip, zero_mac, net_ip, bcast_mac);
+}
+
+void net_arp_request(const uint8_t *ip)
+{
+    if (have_ip())
+        send_arp(1, net_ip, zero_mac, ip, bcast_mac);
 }
 
 /* "does anybody use this address?" without claiming it (RFC 5227) */
@@ -437,7 +447,7 @@ static void dhcp_poll(void)
 
 /* ------------------------------------------------------------ IP / UDP */
 
-static void udp_input(const uint8_t *p, uint16_t len)
+static void udp_input(const uint8_t *eth, const uint8_t *ip, const uint8_t *p, uint16_t len, int for_me)
 {
     uint16_t ulen;
 
@@ -449,6 +459,8 @@ static void udp_input(const uint8_t *p, uint16_t len)
         return;
     if (be16(p + 2) == 68 && be16(p) == 67)
         dhcp_input(p + 8, (uint16_t)(ulen - 8));
+    else if (for_me)
+        tftp_input(eth, ip, p, ulen);
 }
 
 static void ip_input(const uint8_t *eth, const uint8_t *ip, uint16_t len)
@@ -480,7 +492,7 @@ static void ip_input(const uint8_t *eth, const uint8_t *ip, uint16_t len)
         }
         break;
     case 17:
-        udp_input(ip + hl, (uint16_t)(tot - hl));   /* DHCP may arrive unicast or broadcast */
+        udp_input(eth, ip, ip + hl, (uint16_t)(tot - hl), for_me);   /* DHCP may arrive unicast or broadcast */
         break;
     default:
         break;
@@ -541,4 +553,5 @@ void net_poll(void)
     }
     dhcp_poll();
     tcp_poll();
+    tftp_poll();
 }

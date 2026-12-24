@@ -26,15 +26,27 @@ int      ar_wait(int chip, uint32_t addr, uint32_t mask, uint32_t want);
 #define AR_HEADER_CTRL      0x0098
 #define AR_PORT_HEADER(p)   (0x009C + 4u * (p))
 #define AR_SGMII_CTRL       0x00E0
+#define AR_SERVICE_TAG      0x0048
+#define AR_FRAME_ACK0       0x0210
+#define AR_FRAME_ACK1       0x0214
 #define AR_PORT_VLAN0(p)    (0x0420 + 8u * (p))
 #define AR_PORT_VLAN1(p)    (0x0424 + 8u * (p))
+#define AR_ATU_DATA0        0x0600
+#define AR_ATU_DATA1        0x0604
+#define AR_ATU_DATA2        0x0608
 #define AR_ATU_FUNC         0x060C
 #define AR_VTU_FUNC0        0x0610
 #define AR_VTU_FUNC1        0x0614
 #define AR_ARL_CTRL         0x0618
 #define AR_FWD_CTRL0        0x0620
 #define AR_FWD_CTRL1        0x0624
+#define AR_TOS_MAP(i)       (0x0630 + 4u * (i))   /* DSCP -> priority, one nibble each */
 #define AR_PORT_LOOKUP(p)   (0x0660 + 12u * (p))
+#define AR_PORT_PRI(p)      (0x0664 + 12u * (p))
+#define AR_WAN_QUEUE_MAP    0x0810                /* priority -> queue: ports 0, 5, 6 */
+#define AR_LAN_QUEUE_MAP    0x0814                /* ports 1-4 */
+#define AR_PORT_WRR(p)      (0x0830 + 4u * (p))
+#define AR_EG_RATE(p, n)    (0x0890 + 0x20u * (p) + 4u * (n))
 #define AR_ING_RATE0(p)     (0x0B00 + 16u * (p))
 #define AR_ING_RATE1(p)     (0x0B04 + 16u * (p))
 #define AR_ING_RATE2(p)     (0x0B08 + 16u * (p))
@@ -59,6 +71,19 @@ int      ar_wait(int chip, uint32_t addr, uint32_t mask, uint32_t want);
 #define LK_STATE_DISABLED 0
 #define LK_STATE_FORWARD  4
 #define LK_LEARN        (1u << 20)
+
+/* PORT_VLAN1 bits */
+#define PV1_TAGGED_ONLY (1u << 2)
+#define PV1_PROPAGATE   (1u << 6)
+#define PV1_CORE_PORT   (1u << 9)     /* QinQ: service tags are read and written here */
+
+/* ATU */
+#define ATU_BUSY        (1u << 31)
+#define ATU_FLUSH_ALL   1u
+#define ATU_FLUSH_DYN   4u
+#define ATU_LOAD        2u
+#define ATU_NEXT        6u
+#define ATU_STATIC      0xFu
 
 /* VTU */
 #define VTU0_VALID      (1u << 20)

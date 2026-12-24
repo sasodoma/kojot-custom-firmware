@@ -47,7 +47,7 @@ CHIP_SRCS = $(CHIPDIR)/start.S $(CHIPDIR)/sys.c $(CHIPDIR)/uart.c $(CHIPDIR)/gpi
             $(CHIPDIR)/flash.c $(wildcard $(CHIPDIR)/libgcc.c)
 SRCS = $(CHIP_SRCS) src/console.c src/fmt.c src/mdio.c src/ar8328.c \
        src/config.c src/bootsel.c src/fwupdate.c src/switch.c src/fec.c src/net.c \
-       src/tcp.c src/http.c src/web_data.c src/main.c
+       src/tcp.c src/tftp.c src/http.c src/cfgtext.c src/web_data.c src/main.c
 BOOT_SRCS = $(CHIPDIR)/boot.S boot/boot.c src/bootsel.c $(wildcard $(CHIPDIR)/libgcc.c)
 HDRS = $(wildcard src/*.h src/board/*.h $(CHIPDIR)/*.h)
 

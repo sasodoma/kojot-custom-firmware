@@ -15,7 +15,7 @@ th{background:#f0f2f5;font-weight:600}td.n{text-align:right;font-variant-numeric
 button{padding:5px 14px;margin:8px 6px 0 0;border:1px solid #8a94a0;border-radius:5px;background:#fff;cursor:pointer}
 button.p{background:#1f6feb;color:#fff;border-color:#1f6feb}
 input[type=text],input[type=password],select{padding:3px 5px;border:1px solid #b8bfc7;border-radius:4px}
-input.vid{width:56px}input.nm{width:110px}
+input.vid{width:56px}input.lim{width:60px}input.nm{width:110px}
 #bar{display:none;background:#fff4ce;border:1px solid #e3c35a;padding:8px 16px;margin:8px 16px 0;border-radius:6px}
 #msg{margin:8px 0;min-height:1.4em}.err{color:#b3261e}.ok{color:#0a7d32}
 .kv td:first-child{color:#555}
@@ -24,10 +24,10 @@ small{color:#666}
 </style></head><body>
 <header><b id="host">Switch</b><span id="hd"></span></header>
 <div id="bar">Configuration changed but not saved. <button class="p" onclick="save()">Save to flash</button></div>
-<nav><a data-t="st" class="on">Status</a><a data-t="po">Ports</a><a data-t="vl">VLANs</a><a data-t="sy">System</a></nav>
+<nav><a data-t="st" class="on">Status</a><a data-t="po">Ports</a><a data-t="vl">VLANs</a><a data-t="tr">Traffic</a><a data-t="sy">System</a></nav>
 <main><div id="msg"></div><div id="v"></div></main>
 <script>
-var S={},C={},tab='st',prev=null,pt=0,timer=null;
+var S={},C={},tab='st',prev=null,pt=0,timer=null,tfw=0;
 var SPD=['Auto','10 half','10 full','100 half','100 full','1000 full'];
 var PN=['LAN1','LAN2','LAN3','LAN4','LAN5','LAN6','LAN7','LAN8','Fiber'];
 function $(i){return document.getElementById(i)}
@@ -41,6 +41,9 @@ function hb(n){var u=['B','KB','MB','GB','TB'],i=0;while(n>=1024&&i<4){n/=1024;i
 function rate(b){b=b*8;return b>=1e6?(b/1e6).toFixed(1)+' Mb/s':b>=1e3?(b/1e3).toFixed(0)+' kb/s':b.toFixed(0)+' b/s'}
 function dur(s){var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+'d ':'')+h+'h '+m+'m'}
 function name(i){var n=C.ports&&C.ports[i][3];return PN[i]+(n?' <small>'+esc(n)+'</small>':'')}
+function sel(id,o,v){return'<select id="'+id+'">'+o.map(function(t,k){return'<option value="'+k+'"'+(v==k?' selected':'')+'>'+t+'</option>'}).join('')+'</select>'}
+function mb(k){return k?String(k/1000):''}
+function lim(id){var t=$(id).value.trim().replace(',','.');if(!t)return 0;var n=Number(t);return n>=0&&n<=1000?Math.round(n*1000):-1}
 function done(r,okmsg){if(r.ok){msg(okmsg||'Applied. Not saved yet.',1);return load()}msg('Error: '+r.err)}
 
 function load(){return get('/api/config').then(function(c){C=c;$('host').textContent=c.host||'Switch';document.title=c.host||'Switch';draw()})}
@@ -49,6 +52,7 @@ function poll(){get('/api/status').then(function(s){var now=Date.now(),first=!S.
  prev=s;pt=now;S=s;
  $('hd').textContent='fw '+s.fw+' \u00b7 up '+dur(s.up)+' \u00b7 '+s.ip+(s.dhcp==2?' (DHCP)':s.dhcp?' (fallback, no DHCP server found)':'')+' \u00b7 '+s.mac;
  $('bar').style.display=s.dirty?'block':'none';
+ if(tfw&&s.tftp)tfst(s.tftp);
  if(tab=='st'||(first&&tab=='sy'))draw()}).catch(function(e){$('hd').textContent='not reachable: '+e.message})}
 
 function draw(){var h='';
@@ -63,12 +67,11 @@ function draw(){var h='';
   h+='<p><small>Switch chips: '+(S.sw[0]?'ok':'MISSING')+' / '+(S.sw[1]?'ok':'MISSING')+' \u00b7 CPU '+S.clk+' MHz \u00b7 watchdog '+(S.wd?'on':'off')+' \u00b7 CPU frames rx '+S.fec[0]+' tx '+S.fec[1]+' err '+S.fec[2]+' resets '+S.fec[3]+'</small></p>';
  } else if(tab=='po'){
   if(!C.ports){$('v').innerHTML='Loading...';return}
-  h='<table><tr><th>Port</th><th>Enabled</th><th>Speed</th><th>Flow control</th><th>Description</th></tr>';
+  h='<table><tr><th>Port</th><th>Enabled</th><th>Speed</th><th>Flow control</th><th>Priority</th><th>Limit in</th><th>Limit out</th><th>Description</th></tr>';
   C.ports.forEach(function(p,i){h+='<tr><td>'+PN[i]+'</td><td><input type="checkbox" id="pe'+i+'"'+(p[0]?' checked':'')+'></td><td>';
-   if(i==8){h+='<select id="fm">'+['Auto (1000/100)','1000BASE-X','100BASE-FX'].map(function(t,k){return'<option value="'+k+'"'+(C.fiber==k?' selected':'')+'>'+t+'</option>'}).join('')+'</select>'}
-   else{h+='<select id="ps'+i+'">'+SPD.map(function(t,k){return'<option value="'+k+'"'+(p[1]==k?' selected':'')+'>'+t+'</option>'}).join('')+'</select>'}
-   h+='</td><td>'+(i==8?'':'<input type="checkbox" id="pf'+i+'"'+(p[2]?' checked':'')+'>')+'</td><td><input type="text" class="nm" maxlength="15" id="pn'+i+'" value="'+esc(p[3])+'"></td></tr>'});
-  h+='</table><button class="p" onclick="aport()">Apply</button>';
+   h+=i==8?sel('fm',['Auto (1000/100)','1000BASE-X','100BASE-FX'],C.fiber):sel('ps'+i,SPD,p[1]);
+   h+='</td><td>'+(i==8?'':'<input type="checkbox" id="pf'+i+'"'+(p[2]?' checked':'')+'>')+'</td><td>'+sel('pq'+i,[0,1,2,3,4,5,6,7],p[4])+'</td><td><input type="text" class="lim" id="pi'+i+'" value="'+mb(p[5])+'"></td><td><input type="text" class="lim" id="po'+i+'" value="'+mb(p[6])+'"></td><td><input type="text" class="nm" maxlength="15" id="pn'+i+'" value="'+esc(p[3])+'"></td></tr>'});
+  h+='</table><button class="p" onclick="aport()">Apply</button><p><small>Limits are in Mb/s, empty = no limit. In is what the connected device sends, out is what it gets. Priority (0-7) is given to frames that arrive without a VLAN tag; it matters once priority is switched on under Traffic.</small></p>';
  } else if(tab=='vl'){
   if(!C.vlans){$('v').innerHTML='Loading...';return}
   h='<p><small>U = untagged member (that VLAN is also the port\'s PVID), T = tagged member, \u2013 = not a member. A port can be untagged in one VLAN only. The switch itself is reachable in VLAN '+C.mgmt+' (change it under System).</small></p>';
@@ -77,6 +80,19 @@ function draw(){var h='';
    for(var i=0;i<9;i++){var m=(v[1]>>i&1)?'U':(v[2]>>i&1)?'T':'-';h+='<td><select class="'+m+'" id="vp'+r+'_'+i+'" onchange="this.className=this.value"><option'+(m=='-'?' selected':'')+'>-</option><option'+(m=='U'?' selected':'')+'>U</option><option'+(m=='T'?' selected':'')+'>T</option></select></td>'}
    h+='<td><button onclick="vdel('+r+')">Delete</button></td></tr>'});
   h+='</table><button onclick="vadd()">Add VLAN</button><button class="p" onclick="avlan()">Apply</button>';
+ } else if(tab=='tr'){
+  if(!C.ports){$('v').innerHTML='Loading...';return}
+  var q=C.qinq[0];
+  h='<h3>Priority (QoS)</h3><table class="kv"><tr><td>Priority from</td><td>'+sel('tq',['Off (all traffic equal)','VLAN tag (802.1p)','IP header (DSCP), else VLAN tag'],C.qos[0])+'</td></tr>'+
+  '<tr><td>When a port is full</td><td>'+sel('tw',['Highest priority always goes first','Shared 8:4:2:1, nothing is starved'],C.qos[1])+'</td></tr></table>'+
+  '<p><small>Four queues per port, lowest to highest: priority 1-2, 0 and 3, 4-5, 6-7.</small></p>'+
+  '<h3>IGMP/MLD snooping</h3><table class="kv"><tr><td>Snooping</td><td><label><input type="checkbox" id="ti"'+(C.igmp[0]?' checked':'')+'> Send multicast only to ports that asked for it</label></td></tr>'+
+  '<tr><td>Multicast router on</td><td>'+sel('tp',PN,C.igmp[1])+'</td></tr></table>'+
+  '<p><small>Works for IPv4 (IGMP) and IPv6 (MLD). It needs a router that asks regularly who wants what (a querier). Groups nobody joined still go to all ports.</small></p>'+
+  '<h3>QinQ</h3><table class="kv"><tr><td>Outer tag</td><td><select id="tt">'+[[0,'Off'],[0x88a8,'88a8 (802.1ad)'],[0x8100,'8100'],[0x9100,'9100']].map(function(o){return'<option value="'+o[0]+'"'+(q==o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select></td></tr>'+
+  '<tr><td>Customer ports</td><td>'+PN.map(function(n,i){return'<label><input type="checkbox" id="tc'+i+'"'+(C.qinq[1]>>i&1?' checked':'')+'> '+n+'</label> '}).join('')+'</td></tr></table>'+
+  '<p><small>A customer port puts everything it receives, with or without VLAN tags, into the one VLAN it is untagged in. That VLAN is the outer tag on ports where it is tagged (T); the customer\'s own tags pass through unchanged. While QinQ is on, all tagged ports use the outer tag type chosen here.</small></p>'+
+  '<button class="p" onclick="atra()">Apply</button>';
  } else {
   if(!C.ports){$('v').innerHTML='Loading...';return}
   h='<table class="kv"><tr><td>Hostname</td><td><input type="text" id="sh" maxlength="23" value="'+esc(C.host)+'"></td></tr>'+
@@ -88,17 +104,20 @@ function draw(){var h='';
   (([0,1024,10240,51200].indexOf(C.storm)<0)?'<option value="'+C.storm+'" selected>'+C.storm+' kb/s</option>':'')+'</select> <small>per port, broadcast + unknown unicast/multicast</small></td></tr>'+
   '<tr><td>New password</td><td><input type="password" id="sp" autocomplete="new-password"> <small>user "admin"; leave empty to keep, '+(C.pw?'currently set':'currently NONE')+'</small></td></tr></table>'+
   '<button class="p" onclick="asys()">Apply</button><button onclick="save()">Save to flash</button><button onclick="reboot()">Reboot</button><button onclick="defs()">Factory defaults</button>'+
-  '<p><small>Changes take effect at once but are lost on reboot until saved. Factory defaults keep the IP settings and password.</small></p>'+fwbox();
+  '<p><small>Changes take effect at once but are lost on reboot until saved. Factory defaults keep the IP settings and password.</small></p>'+
+  '<h3>Settings file</h3><button onclick="location.href=\'/config.txt\'">Open as text</button><button onclick="cfgdl()">Download</button> <input type="file" id="cf" accept=".txt"> <button onclick="cfgup()">Load</button>'+
+  '<p><small>A text file you can edit and load into this or another switch. It holds everything except the password. Loaded settings are applied but not saved.</small></p>'+fwbox();
  }
  $('v').innerHTML=h}
 
 function fwbox(){var f=S.fwi||{};
  var h='<h3>Firmware</h3><table class="kv"><tr><td>Running</td><td>'+esc(S.fw||'?')+(f.slot=='RAM'?' (RAM test build, loaded over BDM)':', slot '+f.slot+(f.conf?'':' <b>on trial</b>'))+'</td></tr>';
  if(f.slot!='RAM')h+='<tr><td>Other slot</td><td>'+(f.other?esc(f.other)+' <small>(previous firmware, kept as fallback)</small>':'empty')+'</td></tr>';
- h+='</table><button onclick="location.href=\'/backup.bin\'">Download flash backup</button> <small>512 KB: bootloader, firmware, MAC address and saved settings (includes the password)</small>';
+ h+='</table><button onclick="location.href=\'/backup.bin\'">Download flash backup</button> <small>the whole flash: bootloader, firmware, MAC address and saved settings (includes the password)</small>';
  if(f.slot=='RAM')return h+'<p><small>Firmware update works once the flash image is installed over BDM.</small></p>';
  return h+'<p><input type="file" id="ff" accept=".kfw"> <button class="p" onclick="fwup()">Install update</button> <progress id="fp" max="100" value="0" style="display:none"></progress></p>'+
- '<p><small>The update (kojot-update.kfw) is written next to the running firmware, which stays as a fallback. After the restart, reopen this page so the switch keeps the new firmware. '+
+ '<p>or from a TFTP server: <input type="text" id="ta" placeholder="server address"> <input type="text" id="tn" value="kojot-'+(S.bd||'').toLowerCase()+'-update.kfw" style="width:190px"> <button onclick="tftp()">Get and install</button></p>'+
+ '<p><small>The update (.kfw file) is written next to the running firmware, which stays as a fallback. After the restart, reopen this page so the switch keeps the new firmware. '+
  'If the new firmware crashes, or this page is not opened within 5 minutes, the switch restarts; after 3 such tries it goes back to the previous firmware by itself.</small></p>'}
 function fwup(){var f=$('ff').files[0],p=$('fp');if(!f){msg('Choose a .kfw file first');return}
  if(!confirm('Install '+f.name+'? The switch restarts when it is done.'))return;
@@ -110,12 +129,22 @@ function fwup(){var f=$('ff').files[0],p=$('fp');if(!f){msg('Choose a .kfw file 
   msg('Written. The switch is restarting with the new firmware...',1);clearInterval(timer);timer=null;setTimeout(fwwait,5000,Date.now())};
  x.onerror=function(){p.style.display='none';msg('Upload failed (connection lost). The running firmware is unchanged.')};
  x.send(f)}
+function tftp(){post('/api/tftp','ip='+enc($('ta').value)+'&file='+enc($('tn').value)).then(function(r){if(!r.ok)return done(r);tfw=1;msg('Asking the server...',1)})}
+function tfst(t){if(t.st==1)msg('Getting the update: '+t.pct+'%',1);
+ else if(t.st==3){tfw=0;msg('Update failed: '+t.err+'. The running firmware is unchanged.')}
+ else if(t.st==2){tfw=0;msg('Written. The switch is restarting with the new firmware...',1);clearInterval(timer);timer=null;setTimeout(fwwait,5000,Date.now())}}
+function cfgdl(){fetch('/config.txt',{cache:'no-store'}).then(function(r){return r.blob()}).then(function(b){var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(C.host||'switch')+'.txt';a.click()})}
+function cfgup(){var f=$('cf').files[0];if(!f){msg('Choose a settings file first');return}
+ if(confirm('Load the settings from '+f.name+'? If the file has another address or VLAN setup, you may have to open the switch at its new address.'))post('/api/import',f).then(function(r){done(r,'Loaded and applied. Not saved yet.')})}
+function atra(){var c=0;for(var i=0;i<9;i++)if($('tc'+i).checked)c|=1<<i;
+ post('/api/traffic','qos='+$('tq').value+'&weighted='+$('tw').value+'&igmp='+($('ti').checked?1:0)+'&router='+$('tp').value+'&qinq='+$('tt').value+'&cust='+c).then(done)}
 function fwwait(t0){get('/api/status').then(function(s){if(s.up>120)throw new Error('old');S=s;prev=null;
   msg('Firmware '+s.fw+' is running from slot '+s.fwi.slot+' and has been kept.',1);timer=setInterval(poll,2000);load()})
  .catch(function(){if(Date.now()-t0>120000){msg('The switch has not come back after 2 minutes. If it does not reappear, it returns to the previous firmware by itself within about 15 minutes.');timer=setInterval(poll,2000);return}
   setTimeout(fwwait,2000,t0)})}
 function clr(){post('/api/clear').then(function(r){prev=null;done(r,'Counters cleared.')})}
-function aport(){var b=[];for(var i=0;i<9;i++){b.push('p'+i+'='+($('pe'+i).checked?1:0)+','+(i==8?0:$('ps'+i).value)+','+(i==8?0:($('pf'+i).checked?1:0))+','+enc($('pn'+i).value))}
+function aport(){var b=[];for(var i=0;i<9;i++){var x=lim('pi'+i),y=lim('po'+i);if(x<0||y<0){msg(PN[i]+': limits are 0-1000 Mb/s');return}
+ b.push('p'+i+'='+($('pe'+i).checked?1:0)+','+(i==8?0:$('ps'+i).value)+','+(i==8?0:($('pf'+i).checked?1:0))+','+enc($('pn'+i).value)+','+$('pq'+i).value+','+x+','+y)}
  post('/api/ports',b.join('&')).then(function(r){if(!r.ok)return done(r);return post('/api/system','fiber='+$('fm').value).then(done)})}
 function vrows(){var rows=[];C.vlans.forEach(function(v,r){if(!$('vv'+r))return;var u=0,t=0;for(var i=0;i<9;i++){var m=$('vp'+r+'_'+i).value;if(m=='U')u|=1<<i;if(m=='T')t|=1<<i}rows.push([parseInt($('vv'+r).value,10)||0,u,t,$('vn'+r).value])});return rows}
 function vadd(){C.vlans=vrows();if(C.vlans.length>=C.nvl){msg('At most '+C.nvl+' VLANs');return}var n=2;while(C.vlans.some(function(v){return v[0]==n}))n++;C.vlans.push([n,0,0,'']);draw()}
@@ -133,6 +162,6 @@ function reboot(){if(confirm('Reboot the switch? Unsaved changes are lost.'))pos
 function defs(){if(confirm('Load factory defaults (all ports in VLAN 1)? IP settings and password are kept. Not saved until you click Save.'))post('/api/defaults').then(done)}
 function show(t){tab=t;location.hash=t;document.querySelectorAll('nav a').forEach(function(x){x.className=x.getAttribute('data-t')==t?'on':''});msg('');if(t!='st')load();else draw()}
 document.querySelectorAll('nav a').forEach(function(a){a.onclick=function(){show(a.getAttribute('data-t'))}});
-if(/^#(st|po|vl|sy)$/.test(location.hash))show(location.hash.slice(1));
+if(/^#(st|po|vl|tr|sy)$/.test(location.hash))show(location.hash.slice(1));
 load().then(poll).catch(function(e){msg('Cannot load: '+e.message)});timer=setInterval(poll,2000);
 </script></body></html>

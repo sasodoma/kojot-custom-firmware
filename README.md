@@ -18,9 +18,12 @@ stuck until somebody pulls the plug. Kojot replaces it completely, with:
 - 8 gigabit LAN ports and the fiber uplink (1000BASE-X or 100BASE-FX, detected
   automatically)
 - a web page for port status, traffic counters, port settings and VLANs
-- up to 16 VLANs (802.1Q), tagged or untagged per port
+- up to 16 (F28) or 64 (F29) VLANs (802.1Q), tagged or untagged per port, and QinQ
+- priority by VLAN tag or IP header, and a bandwidth limit per port
+- IGMP and MLD snooping
 - broadcast storm limit, port speed and flow control settings
-- firmware updates from the web page, which go back to the previous version by
+- settings as a text file, and a script that updates and sets up many switches
+- firmware updates from the web page or a TFTP server, which go back to the previous version by
   themselves if the new one does not work
 - a watchdog that restarts the switch if the firmware ever hangs
 
@@ -97,6 +100,10 @@ Your settings are kept. Keep the page open until it says the new version is
 running: that confirms the update. Without that, the switch goes back to the
 previous version after about 15 minutes.
 
+To update or set up many switches at once, use
+[`kojot-admin.py`](docs/manual.md#many-switches-at-once), which is in
+`kojot-flasher.zip` too.
+
 | File in the release | What it is for |
 |---|---|
 | `kojot-flasher.zip` | first install on a stock switch, F28 and F29 |
@@ -109,7 +116,8 @@ previous version after about 15 minutes.
 The network install, the web page and the port links have been used on a real F28
 and a real F29. Web updates and the automatic fallback were tested on a real F29.
 Long-term stability, VLANs, the storm limit and the fiber port have not been
-tested thoroughly on real hardware yet. Reports are welcome in the
+tested thoroughly on real hardware yet. Priority, bandwidth limits, IGMP/MLD
+snooping and QinQ (new in 0.13) have not been tested on real hardware at all. Reports are welcome in the
 [issues](../../issues).
 
 ## For developers and the curious

@@ -5,12 +5,8 @@
 
 #include "board.h"
 
-#ifdef RAM_BUILD
-#define TCP_NCONN   3        /* RAM test image: code and data share the 64 KB SRAM */
-#else
 #define TCP_NCONN   BOARD_TCP_NCONN
-#endif
-#define TCP_BUF     1600     /* request body, then response header + body */
+#define TCP_BUF     BOARD_TCP_BUF     /* request body, then response header + body */
 #define TCP_HDR_RES 192      /* room reserved in front of a dynamic body */
 
 struct tcb {

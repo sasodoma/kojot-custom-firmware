@@ -30,6 +30,7 @@ void switch_apply(const struct config *c);
 void switch_poll(void);                /* call often: link/MIB/fiber timers */
 void switch_clear_counters(void);
 void switch_vtu_dump(void);
+void switch_mcast_dump(void);
 void switch_set_mac(const uint8_t *mac);
 
 /* front port -> chip/port */

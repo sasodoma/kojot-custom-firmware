@@ -93,7 +93,8 @@ block 0x805F00 (`python host/cfv1bdm.py read 0x805F00 0x40`), boot info 0x805FE0
   F28 needs no power cycle to arm it). `reboot` resets through an illegal
   instruction; the reset cause then reads "software (or illegal opcode)".
 - RAM is 24 KB, so the F28 build keeps 4 receive buffers, 1 transmit buffer
-  and 3 web connections (F29: 6, 2, 6). The web UI is the same.
+  with 1.8 KB each for 3 web connections (F29: 6, 2, and 6 with 4 KB), and 16 VLANs
+  (F29: 64). The web UI is the same.
 - No RAM test image (the code does not fit next to its data in 24 KB).
 
 ## PC tests
@@ -110,7 +111,14 @@ block 0x805F00 (`python host/cfv1bdm.py read 0x805F00 0x40`), boot info 0x805FE0
   against a simulated clock and network (no server, server coming and going,
   refused requests, address in use, two switches). Runs on GitHub too.
 - `make swtest && ./swtest` runs the switch setup against a fake register
-  file and prints the VLAN table and port registers it would write.
+  file and checks what every feature writes, and that a feature that was never
+  switched on writes nothing. `./swtest trace` prints all register writes, for
+  comparing two versions of `switch.c`. Runs on GitHub too.
+- `make cfgtest && ./cfgtest` checks the conversion of settings saved before 0.13, the
+  two copies in flash and the settings text file. Runs on GitHub too.
+- `make tapserver && sudo python3 webtest.py f29 ../build/f29/kojot-f29-update.kfw` runs
+  the settings API, the settings file with every VLAN in use, `kojot-admin.py` and the
+  TFTP update (bad files, lost packets) against the real network code. Runs on GitHub too.
 - With `FLASH=../build/f29/kojot-f29-flash.bin`, tapserver also simulates the
   internal flash: the backup download returns it, and uploads are written
   into it (saved to /tmp/host-flash.bin). Tested: good update, random
@@ -170,16 +178,19 @@ src/switch.c       port/VLAN/trunk/fiber setup, link and counter polling
 src/config.c       config defaults, checks, flash slots
 src/fwimg.h        flash layout, slot and update file format
 src/bootsel.c      slot checks and boot choice (bootloader + firmware)
-src/fwupdate.c     web update, confirm, fallback marks
+src/cfgtext.c      settings as a text file
+src/fwupdate.c     firmware update, confirm, fallback marks
 src/fec.c          Ethernet MAC (polled)
 src/net.c          ARP, IPv4, ICMP, DHCP client
 src/tcp.c          small TCP server
+src/tftp.c         TFTP client for firmware updates
 src/http.c         web server and JSON API
 src/main.c         init, main loop, console commands
 web/index.html     the web UI
 docs/              the documentation
 tools/             mkweb.py, mkkfw.py, mkstockimg.py, put-unit-data.py, relnotes.py
 tools/kojot-flash.py  network install on stock units, runs on the PC
+tools/kojot-admin.py  update and set up many switches, runs on the PC
 tools/cfv2bdm/     Raspberry Pi Pico BDM probe for the F29 (firmware + host tool)
 tools/cfv1bdm/     Raspberry Pi Pico BDM probe for the F28 (firmware + host tool)
 test/              PC test harness

@@ -7,8 +7,12 @@
  *   POST /api/ports        port settings          (applied, not saved)
  *   POST /api/vlans        VLAN table             (applied, not saved)
  *   POST /api/system       IP, password, fiber... (applied, not saved)
+ *   POST /api/traffic      priority, snooping, QinQ (applied, not saved)
  *   POST /api/save | /api/reboot | /api/defaults | /api/clear
- *   GET  /backup.bin       the whole 512 KB internal flash
+ *   GET  /backup.bin       the whole internal flash
+ *   GET  /config.txt       the settings as a text file (cfgtext.c)
+ *   POST /api/import       such a file as the raw body (applied, not saved)
+ *   POST /api/tftp         fetch a firmware update from a TFTP server
  *   POST /api/firmware     .kfw update file as the raw body (fwupdate.c)
  *
  * Every request needs HTTP basic auth (user "admin") unless the password
@@ -28,16 +32,23 @@
 #include "flash.h"
 #include "fwimg.h"
 #include "fwupdate.h"
+#include "tftp.h"
+#include "cfgtext.h"
 
-enum { H_LINE = 0, H_HEAD, H_BODY, H_FW, H_DONE };
+enum { H_LINE = 0, H_HEAD, H_BODY, H_FW, H_IMPORT, H_DONE };
 enum { M_OTHER = 0, M_GET, M_POST };
 
 static struct config tmp;          /* edited copy for POST handlers */
 static struct tcb *fw_owner;       /* connection doing a firmware upload */
 static const char *fw_err;
+static struct tcb *imp_owner;      /* connection sending a settings file (collected in tmp) */
+static const char *imp_err;
+static unsigned imp_line, imp_errline, imp_vlans;
 
 void http_reset(struct tcb *t)
 {
+    if (fw_owner == t) fw_owner = 0;        /* left over from a broken connection */
+    if (imp_owner == t) imp_owner = 0;
     t->hstate = H_LINE;
     t->llen = 0;
     t->method = M_OTHER;
@@ -168,17 +179,6 @@ static uint32_t num(const char *s)
     return v;
 }
 
-static void clean_name(char *d, const char *s, unsigned n)
-{
-    unsigned i = 0;
-    while (*s && i + 1 < n) {
-        char c = *s++;
-        if ((unsigned char)c >= 0x20 && c != '"' && c != '\\' && c != '<' && c != '>')
-            d[i++] = c;
-    }
-    d[i] = 0;
-}
-
 /* ------------------------------------------------------------ responses */
 
 static void respond_static(struct tcb *t, const char *type, const uint8_t *body, uint32_t len, int gz)
@@ -213,9 +213,11 @@ static void respond_backup(struct tcb *t)
     t->have_resp = 1;
 }
 
-/* body has already been written at buf + TCP_HDR_RES */
-static void respond_dyn(struct tcb *t, int code, const char *type, struct buf *body)
+/* body has already been written at buf + TCP_HDR_RES; it may go on with a
+ * constant text */
+static void respond_tail(struct tcb *t, int code, const char *type, struct buf *body, const char *tail)
 {
+    uint32_t tlen = tail ? strlen(tail) : 0;
     char h[TCP_HDR_RES];
     struct buf b;
     const char *reason = code == 200 ? "OK" : code == 401 ? "Unauthorized"
@@ -226,19 +228,25 @@ static void respond_dyn(struct tcb *t, int code, const char *type, struct buf *b
         bputs(body, "{\"ok\":0,\"err\":\"response too large\"}");
         code = 500;
         reason = "Error";
+        tlen = 0;
     }
     buf_init(&b, h, sizeof(h));
     bprintf(&b, "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %u\r\n"
-                "Cache-Control: no-store\r\nConnection: close\r\n", code, reason, type, body->len);
+                "Cache-Control: no-store\r\nConnection: close\r\n", code, reason, type, body->len + tlen);
     if (code == 401)
         bputs(&b, "WWW-Authenticate: Basic realm=\"switch\"\r\n");
     bputs(&b, "\r\n");
     memcpy(t->buf + TCP_HDR_RES - b.len, h, b.len);
     t->p1 = t->buf + TCP_HDR_RES - b.len;
     t->l1 = (uint16_t)(b.len + body->len);
-    t->p2 = 0;
-    t->l2 = 0;
+    t->p2 = (const uint8_t *)tail;
+    t->l2 = tlen;
     t->have_resp = 1;
+}
+
+static void respond_dyn(struct tcb *t, int code, const char *type, struct buf *body)
+{
+    respond_tail(t, code, type, body, 0);
 }
 
 static void body_init(struct tcb *t, struct buf *b)
@@ -263,7 +271,8 @@ static void json_status(struct buf *b)
 {
     int i;
 
-    bprintf(b, "{\"fw\":\"%s\",\"up\":%llu,\"host\":", FW_VERSION_STR, uptime_s());
+    bprintf(b, "{\"fw\":\"%s\",\"bd\":\"%s\",\"up\":%llu,\"host\":", FW_VERSION_STR,
+            BOARD_NAME, uptime_s());
     bjson_str(b, cfg.hostname);
     bputs(b, ",\"ip\":\"");
     bip(b, net_ip);
@@ -278,6 +287,7 @@ static void json_status(struct buf *b)
             wdog_running(), cfg_dirty,
             fec_cnt.rx, fec_cnt.tx, fec_cnt.rx_err, fec_cnt.resets);
     fw_json(b);
+    tftp_json(b);
     bputs(b, ",\"p\":[");
     for (i = 0; i < NPORTS; i++) {
         const struct port_state *s = &port_state[i];
@@ -310,7 +320,7 @@ static void json_config(struct buf *b)
         const struct port_cfg *p = &cfg.port[i];
         bprintf(b, "%s[%u,%u,%u,", i ? "," : "", p->enabled, p->speed, p->flowctl);
         bjson_str(b, p->name);
-        bputc(b, ']');
+        bprintf(b, ",%u,%u,%u]", p->prio, p->in_limit * RATE_UNIT_KBPS, p->out_limit * RATE_UNIT_KBPS);
     }
     bputs(b, "],\"vlans\":[");
     for (i = 0; i < NVLANS; i++) {
@@ -322,30 +332,38 @@ static void json_config(struct buf *b)
         bputc(b, ']');
         first = 0;
     }
-    bprintf(b, "],\"nvl\":%u}", NVLANS);
+    bprintf(b, "],\"nvl\":%u,\"qos\":[%u,%u],\"igmp\":[%u,%u],\"qinq\":[%u,%u]}", NVLANS,
+            cfg.qos, cfg.qos_weighted, cfg.igmp, cfg.igmp_router, cfg.qinq_tpid, cfg.qinq_customer);
 }
 
 /* ------------------------------------------------------------ handlers */
 
-/* body: p0=en,speed,fc,name&p1=... */
+/* body: p0=en,speed,fc,name,priority,in kbit/s,out kbit/s&p1=...
+ * (the last four may be left out) */
 static const char *post_ports(char *body)
 {
-    char *k, *v, *f[4];
+    char *k, *v, *f[7];
     int n;
 
     while ((body = next_kv(body, &k, &v)) != 0) {
         uint32_t i;
         if (k[0] != 'p' || parse_u32(k + 1, &i) || i >= NPORTS)
             continue;
-        n = split(v, f, 4);
+        n = split(v, f, 7);
         if (n < 3)
             return "bad port entry";
         tmp.port[i].enabled = num(f[0]) ? 1 : 0;
         tmp.port[i].speed = (uint8_t)num(f[1]);
         tmp.port[i].flowctl = num(f[2]) ? 1 : 0;
-        if (n == 4) {
+        if (n >= 4) {
             url_decode(f[3]);
             clean_name(tmp.port[i].name, f[3], sizeof(tmp.port[i].name));
+        }
+        if (n == 7) {
+            tmp.port[i].prio = (uint8_t)num(f[4]);
+            if (cfg_set_limit(&tmp.port[i].in_limit, num(f[5]))
+                || cfg_set_limit(&tmp.port[i].out_limit, num(f[6])))
+                return "bandwidth limit above 1 Gb/s";
         }
     }
     return 0;
@@ -413,6 +431,39 @@ static const char *post_system(char *body)
     return 0;
 }
 
+static const char *post_traffic(char *body)
+{
+    char *k, *v;
+
+    while ((body = next_kv(body, &k, &v)) != 0) {
+        uint32_t n = num(v);
+        if (streq(k, "qos")) tmp.qos = (uint8_t)n;
+        else if (streq(k, "weighted")) tmp.qos_weighted = n ? 1 : 0;
+        else if (streq(k, "igmp")) tmp.igmp = n ? 1 : 0;
+        else if (streq(k, "router")) tmp.igmp_router = (uint8_t)n;
+        else if (streq(k, "qinq")) tmp.qinq_tpid = (uint16_t)n;
+        else if (streq(k, "cust")) tmp.qinq_customer = (uint16_t)n;
+    }
+    return 0;
+}
+
+/* body: ip=server&file=name */
+static const char *post_tftp(char *body)
+{
+    char *k, *v, *file = 0;
+    uint8_t ip[4] = { 0, 0, 0, 0 };
+
+    while ((body = next_kv(body, &k, &v)) != 0) {
+        url_decode(v);
+        if (streq(k, "ip") && parse_ip(v, ip))
+            return "bad server address";
+        if (streq(k, "file"))
+            file = v;
+    }
+    fw_owner = 0;                          /* an upload that is still open is dropped */
+    return tftp_start(ip, file ? file : "");
+}
+
 static void dispatch(struct tcb *t)
 {
     struct buf b;
@@ -438,6 +489,10 @@ static void dispatch(struct tcb *t)
             body_init(t, &b);
             json_status(&b);
             respond_dyn(t, 200, "application/json", &b);
+        } else if (streq(p, "/config.txt")) {
+            body_init(t, &b);
+            cfgtext_export(&b, &cfg);
+            respond_tail(t, 200, "text/plain; charset=utf-8", &b, cfgtext_notes);
         } else if (streq(p, "/api/config")) {
             body_init(t, &b);
             json_config(&b);
@@ -475,6 +530,11 @@ static void dispatch(struct tcb *t)
         respond_msg(t, 200, 0);
         return;
     }
+    if (streq(p, "/api/tftp")) {
+        respond_msg(t, 200, post_tftp(body));
+        return;
+    }
+    imp_owner = 0;                         /* an import under way loses its working copy */
     memcpy(&tmp, &cfg, sizeof(tmp));
     if (streq(p, "/api/ports"))
         err = post_ports(body);
@@ -482,6 +542,8 @@ static void dispatch(struct tcb *t)
         err = post_vlans(body);
     else if (streq(p, "/api/system"))
         err = post_system(body);
+    else if (streq(p, "/api/traffic"))
+        err = post_traffic(body);
     else if (streq(p, "/api/defaults")) {
         cfg_defaults(&tmp);
         /* keep the address and password so the browser can still reach us */
@@ -502,24 +564,80 @@ static void dispatch(struct tcb *t)
     }
 }
 
-/* Firmware upload: the body streams into flash as it arrives. Errors are
- * only reported once the whole body is in, so the browser sees them. */
-static void fw_start(struct tcb *t)
+/* Both uploads (firmware, settings file) are handled as they arrive.
+ * Errors are only reported once the whole body is in, so the browser sees
+ * them. */
+static int upload_ok(struct tcb *t)
 {
     t->hstate = H_DONE;
-    if (!(t->authed & 1)) {
+    if (!(t->authed & 1))
         respond_msg(t, 401, "login required");
-        return;
-    }
-    if (!(t->authed & 2)) {
+    else if (!(t->authed & 2))
         respond_msg(t, 403, "missing X-Kojot header");
-        return;
-    }
-    fw_confirm();
-    if (!t->clen) {
+    else if (!t->clen)
         respond_msg(t, 200, "empty upload");
+    else {
+        fw_confirm();
+        return 1;
+    }
+    return 0;
+}
+
+static void import_start(struct tcb *t)
+{
+    if (!upload_ok(t))
+        return;
+    imp_owner = t;
+    imp_err = 0;
+    imp_line = imp_vlans = 0;
+    memcpy(&tmp, &cfg, sizeof(tmp));
+    t->hstate = H_IMPORT;
+}
+
+static void import_line(struct tcb *t)
+{
+    t->line[t->llen] = 0;
+    t->llen = 0;
+    imp_line++;
+    if (!imp_err && (imp_err = cfgtext_line(&tmp, t->line, &imp_vlans)) != 0)
+        imp_errline = imp_line;
+}
+
+static void import_byte(struct tcb *t, char c)
+{
+    t->clen--;
+    if (imp_owner == t) {
+        if (c != '\n' && t->llen < sizeof(t->line) - 1)
+            t->line[t->llen++] = c;
+        if (c == '\n' || !t->clen)
+            import_line(t);
+    }
+    if (t->clen)
+        return;
+    t->hstate = H_DONE;
+    if (imp_owner != t) {
+        respond_msg(t, 200, "other settings were changed meanwhile, try again");
         return;
     }
+    imp_owner = 0;
+    if (imp_err) {
+        struct buf b;
+        body_init(t, &b);
+        bprintf(&b, "{\"ok\":0,\"err\":\"line %u: %s\"}", imp_errline, imp_err);
+        respond_dyn(t, 200, "application/json", &b);
+    } else if (cfg_validate(&tmp, &imp_err)) {
+        respond_msg(t, 200, imp_err);
+    } else {
+        app_stage(&tmp);
+        respond_msg(t, 200, 0);
+    }
+}
+
+static void fw_start(struct tcb *t)
+{
+    if (!upload_ok(t))
+        return;
+    tftp_abort("replaced by an upload from the web page");
     fw_owner = t;
     fw_err = fw_begin(t->clen);
     t->hstate = H_FW;
@@ -580,6 +698,10 @@ static void handle_line(struct tcb *t)
             fw_start(t);
             return;
         }
+        if (t->method == M_POST && streq(t->path, "/api/import")) {
+            import_start(t);
+            return;
+        }
         if (t->method == M_POST && t->clen) {
             if (t->clen >= TCP_BUF - 1) {
                 respond_msg(t, 413, "request too large");
@@ -609,6 +731,11 @@ void http_input(struct tcb *t, const uint8_t *d, uint16_t len)
             fw_body(t, d, n);
             d += n;
             len = (uint16_t)(len - n);
+            continue;
+        }
+        if (t->hstate == H_IMPORT) {
+            import_byte(t, (char)*d++);
+            len--;
             continue;
         }
         if (t->hstate == H_BODY) {
