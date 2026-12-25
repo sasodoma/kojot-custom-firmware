@@ -11,9 +11,10 @@ The short version is in the [README](../README.md). This page has the details.
 - Per port: enable/disable, speed (auto, 10/100 half/full, 1000 full),
   flow control, a name; link/speed and RX/TX byte, error and broadcast
   counters on the Status tab.
-- Fiber: auto (tries 1000BASE-X and 100BASE-FX in turn every 5 s until a
-  link comes up, as stock did), or fixed 1000 / 100. A 100 link shows up after
-  about 5 s, once it has proved not to be noise from an unplugged receiver.
+- Fiber: auto, or fixed 1000 / 100. Auto tries 1000BASE-X (8 s) and 100BASE-FX
+  (5 s) in turn until a link comes up. It takes 100 only if the other end still
+  doesn't answer at 1000 after a clean signal at 100, so two ports on auto settle
+  on 1000. A link to a device fixed at 100 can take about 30 s.
 - Broadcast/multicast/unknown-unicast storm limit per port (off by default).
 - [Priority, bandwidth limits, IGMP/MLD snooping and QinQ](#traffic), all off by
   default. While they are off, the switch chips are set up exactly as in 0.12.

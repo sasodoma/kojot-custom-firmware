@@ -4,11 +4,11 @@
 #include <stdint.h>
 
 #ifdef FW_TEST_NOCONFIRM
-#define FW_VERSION_STR "0.13.2-noconf"
+#define FW_VERSION_STR "0.13.3-noconf"
 #else
-#define FW_VERSION_STR "0.13.2"
+#define FW_VERSION_STR "0.13.3"
 #endif
-#define FW_VERSION     0x00000D02u
+#define FW_VERSION     0x00000D03u
 
 /* Status block at a fixed SRAM address (STATUS_ADDR in the board header),
  * readable over BDM:

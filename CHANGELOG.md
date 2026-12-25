@@ -2,6 +2,13 @@
 
 The section of a version becomes the description of its release on GitHub.
 
+## 0.13.3
+
+- Fiber: two switches that are both on auto now always settle on 1000. Before,
+  they could stay at 100 if both happened to try it at the same moment. A link to
+  a device that is fixed at 100 takes longer to come up, up to about 30 seconds.
+- Includes 0.13.2: an unplugged fiber port no longer shows a false "100 full" link.
+
 ## 0.13.2
 
 - Fiber: an unplugged fiber port no longer shows a false "100 full" link. A

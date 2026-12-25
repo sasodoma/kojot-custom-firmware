@@ -5,6 +5,12 @@
 #include <string.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <sched.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "board.h"
 #include "config.h"
 #include "switch.h"
 #include "ar8328.h"
@@ -12,7 +18,7 @@
 #include "sys.h"
 struct status_block __status_block; uint32_t sys_hz=80000000, bus_hz=40000000;
 static uint32_t regs[2][0x2000], now, vtu[2][4096];
-static int trace, bad, writes;
+static int trace, quiet, bad, writes;
 static struct { uint32_t d0, d1, d2; } atu[2][64]; static int natu[2];
 int ar_read(int c,uint32_t a,uint32_t*v){*v=regs[c][a/4]; if(a==0)*v=0x1202; return 0;}
 int ar_write(int c,uint32_t a,uint32_t v){
@@ -27,12 +33,12 @@ uint32_t ar_rd(int c,uint32_t a){uint32_t v;ar_read(c,a,&v);return v;}
 void ar_rmw(int c,uint32_t a,uint32_t cl,uint32_t s){ar_write(c,a,(regs[c][a/4]&~cl)|s);}
 int ar_wait(int c,uint32_t a,uint32_t m,uint32_t w){return 0;}
 /* what the fiber PHY calls a link: bit 0 at 1000, bit 1 at 100 */
-static int fiber_raw;
-int mdio_read(int b,int p,int r,uint16_t*v){*v=p==7&&r==17&&fiber_raw&(fiber_mode_now==FIBER_100?2:1)?1<<10:0;return 0;} int mdio_write(int b,int p,int r,uint16_t v){return 0;}
+static int fiber_raw,phy_mode;
+int mdio_read(int b,int p,int r,uint16_t*v){*v=p==7&&r==17&&fiber_raw&(fiber_mode_now==FIBER_100?2:1)?1<<10:0;return 0;} int mdio_write(int b,int p,int r,uint16_t v){if(p==7&&r==0)phy_mode=v==0x2100?2:1;return 0;}
 int phy_dbg_write(int b,int p,uint16_t r,uint16_t v){return 0;} int phy_mmd_write(int b,int p,uint16_t d,uint16_t r,uint16_t v){return 0;}
-int gpio_parse(const char*s,struct gpio_pin*p){return 0;} void gpio_output(const struct gpio_pin*p,int l){} void gpio_write(const struct gpio_pin*p,int l){}
+static const struct gpio_pin*fiber_rst;int gpio_parse(const char*s,struct gpio_pin*p){if(!strcmp(s,PIN_RST_FIBER))fiber_rst=p;return 0;} void gpio_output(const struct gpio_pin*p,int l){} void gpio_write(const struct gpio_pin*p,int l){if(p==fiber_rst&&!l)phy_mode=0;}
 void mdelay(uint32_t m){} uint32_t millis(void){return now;} uint32_t micros(void){return 0;} void wdog_kick(void){}
-void printf_(const char*f,...){va_list a;if(trace)return;va_start(a,f);vprintf(f,a);va_end(a);}
+void printf_(const char*f,...){va_list a;if(trace||quiet)return;va_start(a,f);vprintf(f,a);va_end(a);}
 
 static void eq(const char*what,uint32_t got,uint32_t want){
  if(got!=want){printf("FAIL %s: %08x, expected %08x\n",what,got,want);bad=1;}}
@@ -70,6 +76,32 @@ static void fiber_test(void){int i,ups=0,up1000=0;
  fiber_run(9000,0,0);eq("fixed 100 link",FLINK,1);
  switch_clear_counters();eq("cleared",port_stats[PORT_FIBER].rx_err,0);
 }
+
+/* Two switches joined by a fiber: this process and a fork of it, in steps of
+ * 10 ms. The second one starts "delay" ms later, and the fiber
+ * is plugged in after "plug" ms. A PHY has link when
+ * both send at the same speed for 300 ms. Returns the speed both ended up with
+ * (0: none or different), *up = ms from the later of the two until then. */
+struct wire{volatile int turn,tx[2],speed[2],up[2];};
+static int pair(struct wire*w,int mode0,int mode1,int delay,int plug,int*up){int t,me,same=0,st;pid_t pid;
+ memset(w,0,sizeof*w);fflush(stdout);pid=fork();me=pid==0;
+ quiet=1;
+ cfg.fiber_mode=me?mode1:mode0;cfg.port[PORT_FIBER].enabled=0;fiber_raw=0;switch_apply(&cfg);
+ cfg.port[PORT_FIBER].enabled=1;
+ for(t=0;t<80000;t+=10){while(w->turn!=me)sched_yield();
+  if(t==(me?delay:0))switch_apply(&cfg);
+  same=t>=plug&&phy_mode&&w->tx[!me]==phy_mode?same+10:0;fiber_raw=same>=300?phy_mode:0;
+  now+=10;switch_poll();w->tx[me]=phy_mode;
+  st=FLINK?port_state[PORT_FIBER].speed:0;if(st!=w->speed[me]){w->speed[me]=st;w->up[me]=t-(plug>delay?plug:delay);}
+  w->turn=!me;}
+ if(me)_exit(0);
+ waitpid(pid,&st,0);quiet=0;*up=w->up[0]>w->up[1]?w->up[0]:w->up[1];
+ return w->speed[0]==w->speed[1]?w->speed[0]:0;}
+static void pair_test(void){int d,p,up,max[3]={0},i;static const int m[3]={FIBER_AUTO,FIBER_1000,FIBER_100};char n[90];
+ struct wire*w=mmap(0,4096,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_ANONYMOUS,-1,0);
+ for(i=0;i<3;i++){for(d=0;d<=15000;d+=i?1400:700)for(p=0;p<=(i?0:30000);p+=p?1100:15000){sprintf(n,"auto and %s, started after %d ms, fiber after %d ms",i==0?"auto":i==1?"1000":"100",d,p);
+   eq(n,pair(w,FIBER_AUTO,m[i],d,p,&up),i==2?100:1000);if(up>max[i])max[i]=up;}
+  printf("auto and %s: link after at most %d ms\n",i==0?"auto":i==1?"1000":"100",max[i]);}}
 
 int main(int argc,char**argv){uint8_t mac[6]={0};int i,c;
  trace=argc>1;
@@ -137,4 +169,5 @@ int main(int argc,char**argv){uint8_t mac[6]={0};int i,c;
  cfg.leds_off=0;switch_apply(&cfg);
  for(c=0;c<2;c++){eq("LEDs on",R(c,0x50),0xCC35CC35);eq("LEDs on",R(c,0x54),0xF833F833);eq("LEDs on",R(c,0x58),0xCC00CC00);eq("LEDs on",R(c,0x5C),0x03FFFF03);}
  fiber_test();
+ pair_test();
  printf(bad?"swtest FAILED\n":"swtest ok\n");return bad;}

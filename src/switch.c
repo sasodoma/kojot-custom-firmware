@@ -65,6 +65,19 @@ static uint32_t fb_t0, fb_down_since;
 static uint8_t fb_clean;
 static uint32_t fb_errors;
 
+/* Auto mode has no negotiation, it tries both speeds in turn. The other end
+ * may do the same, and then both should meet at 1000, not at 100:
+ *   - a turn at 1000 is longer than a turn at 100 plus the two PHY resets, so
+ *     the 1000 turns of two such ports always overlap;
+ *   - the first clean signal at 100 only sets fb_seen100 and gives 1000 another
+ *     turn. If there still is no link, the other end is fixed at 100, and the
+ *     next turn at 100 may link. */
+#define FB_TURN_1000_MS 8000u
+#define FB_TURN_100_MS  5000u
+#define FB_CHECK_100_MS 10000u      /* the turn that may link needs more time */
+#define FB_SEEN_READS   2
+static uint8_t fb_seen100;
+
 static void fiber_start(uint8_t mode_now)
 {
     fiber_mode_now = mode_now;
@@ -101,7 +114,8 @@ static int fiber_link(void)
         fb_clean = 0;
         return 0;
     }
-    return fiber_mode_now == FIBER_1000 || fb_clean >= FB_CLEAN_READS;
+    return fiber_mode_now == FIBER_1000
+           || (fb_clean >= FB_CLEAN_READS && (fb_wanted != FIBER_AUTO || fb_seen100));
 }
 
 /* Called with what the fiber port received since the last reading. */
@@ -119,6 +133,10 @@ static void fiber_check(uint32_t errors, int good)
                && !mdio_read(FIBER_PHY_BUS, FIBER_PHY_ADDR, 17, &v)
                && v != 0xFFFF && ((v >> 10) & 1)) {
         fb_clean++;
+        if (fb_wanted == FIBER_AUTO && !fb_seen100 && fb_clean >= FB_SEEN_READS) {
+            fb_seen100 = 1;
+            fiber_start(FIBER_1000);
+        }
     }
 }
 
@@ -146,11 +164,17 @@ static void fiber_poll(void)
     case FB_RUN:
         if (port_state[PORT_FIBER].link) {
             fb_down_since = now;
-        } else if (fb_wanted == FIBER_AUTO
-                   && now - fb_down_since >= (fb_clean ? 10000u : 5000u)) {
-            /* like the stock firmware: try the other speed every 5 s
-             * (a bit later if a 100 link is still being checked) */
-            fiber_start(fiber_mode_now == FIBER_1000 ? FIBER_100 : FIBER_1000);
+            if (fiber_mode_now == FIBER_1000)
+                fb_seen100 = 0;
+        } else if (fb_wanted == FIBER_AUTO) {
+            if (fiber_mode_now == FIBER_1000) {
+                if (now - fb_down_since >= FB_TURN_1000_MS)
+                    fiber_start(FIBER_100);
+            } else if (now - fb_down_since >= (fb_seen100 && fb_clean ? FB_CHECK_100_MS
+                                                                      : FB_TURN_100_MS)) {
+                fb_seen100 = 0;
+                fiber_start(FIBER_1000);
+            }
         }
         break;
     default:
@@ -165,6 +189,7 @@ static void fiber_set(uint8_t wanted, uint8_t enabled)
         fb_state = FB_OFF;
     } else if (fb_state == FB_OFF || wanted != fb_wanted
                || (wanted != FIBER_AUTO && wanted != fiber_mode_now)) {
+        fb_seen100 = 0;
         fiber_start(wanted == FIBER_100 ? FIBER_100 : FIBER_1000);
     }
     fb_wanted = wanted;
@@ -813,6 +838,7 @@ void switch_poll(void)
 
 void switch_vtu_dump(void)
 {
+#ifndef RAM_BUILD   /* every byte counts there */
     int chip;
 
     for (chip = 0; chip < 2; chip++) {
@@ -839,4 +865,5 @@ void switch_vtu_dump(void)
             printf("\n");
         }
     }
+#endif
 }
