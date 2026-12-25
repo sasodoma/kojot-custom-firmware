@@ -26,7 +26,9 @@ int ar_write(int c,uint32_t a,uint32_t v){
 uint32_t ar_rd(int c,uint32_t a){uint32_t v;ar_read(c,a,&v);return v;}
 void ar_rmw(int c,uint32_t a,uint32_t cl,uint32_t s){ar_write(c,a,(regs[c][a/4]&~cl)|s);}
 int ar_wait(int c,uint32_t a,uint32_t m,uint32_t w){return 0;}
-int mdio_read(int b,int p,int r,uint16_t*v){*v=0;return 0;} int mdio_write(int b,int p,int r,uint16_t v){return 0;}
+/* what the fiber PHY calls a link: bit 0 at 1000, bit 1 at 100 */
+static int fiber_raw;
+int mdio_read(int b,int p,int r,uint16_t*v){*v=p==7&&r==17&&fiber_raw&(fiber_mode_now==FIBER_100?2:1)?1<<10:0;return 0;} int mdio_write(int b,int p,int r,uint16_t v){return 0;}
 int phy_dbg_write(int b,int p,uint16_t r,uint16_t v){return 0;} int phy_mmd_write(int b,int p,uint16_t d,uint16_t r,uint16_t v){return 0;}
 int gpio_parse(const char*s,struct gpio_pin*p){return 0;} void gpio_output(const struct gpio_pin*p,int l){} void gpio_write(const struct gpio_pin*p,int l){}
 void mdelay(uint32_t m){} uint32_t millis(void){return now;} uint32_t micros(void){return 0;} void wdog_kick(void){}
@@ -38,6 +40,36 @@ static void eq(const char*what,uint32_t got,uint32_t want){
 /* everything the optional features may touch */
 static void untouched(const char*when){static const uint16_t a[]={0x48,0x50,0x5c,0x210,0x214,0x618,0x810,0x814,0x630,0x64c,0x664,0x670,0x688,0x6a0,0x830,0x844,0x890,0x89c,0x8b0,0x8ac,0xb04,0xb14,0xb54};
  int c,i;char n[60];for(c=0;c<2;c++)for(i=0;i<sizeof a/sizeof*a;i++){sprintf(n,"%s: chip %d reg %04x",when,c,a[i]);eq(n,R(c,a[i]),0);}}
+
+/* fiber link: runs the poll loop for ms, with damaged and good frames per second */
+#define FLINK port_state[PORT_FIBER].link
+static int fiber_run(uint32_t ms,int err,int good){int ups=0;uint32_t e=now+ms,s=now;
+ while(now!=e){now+=10;switch_poll();ups+=FLINK;
+  if(now-s>=1000){s=now;R(1,AR_MIB(0,0x0C))+=err;R(1,AR_MIB(0,0x1C))+=err+good;R(1,AR_MIB(0,0x3C))+=good*64;}}
+ return ups;}
+static void fiber_to(int mode){int i;for(i=0;i<3000&&(fiber_mode_now!=mode||FLINK);i++)fiber_run(10,0,0);}
+static void fiber_test(void){int i,ups=0,up1000=0;
+ cfg.fiber_mode=FIBER_AUTO;cfg.port[PORT_FIBER].enabled=1;fiber_raw=2;switch_apply(&cfg);
+ /* noise: the PHY claims a link at 100 only, with damaged frames */
+ for(i=0;i<6000;i++){ups+=fiber_run(10,0,0);if(fiber_mode_now==FIBER_100&&i%50==0){R(1,AR_MIB(0,0x0C))+=7;R(1,AR_MIB(0,0x1C))+=7;}up1000+=fiber_mode_now==FIBER_1000;}
+ eq("noise is no link",ups,0);eq("still tries 1000",up1000>1500,1);eq("noise not counted",port_stats[PORT_FIBER].rx_err+port_stats[PORT_FIBER].rx_pkts,0);
+ /* flapping link without frames */
+ for(i=0,ups=0;i<60;i++){fiber_raw=i&1?2:0;ups+=fiber_run(1000,0,0);}
+ eq("flapping is no link",ups,0);
+ /* gigabit: at once, errors do not matter */
+ fiber_raw=0;fiber_to(FIBER_1000);fiber_run(700,0,0);fiber_raw=1;fiber_run(600,0,0);eq("1000 link",FLINK,1);
+ fiber_run(20000,50,0);eq("1000 stays",FLINK,1);eq("1000 speed",port_state[PORT_FIBER].speed,1000);eq("errors counted",port_stats[PORT_FIBER].rx_err>800,1);
+ /* a real 100 link, idle and then in use */
+ fiber_raw=0;fiber_run(1000,0,0);
+ fiber_raw=2;for(i=0;i<3000&&!FLINK;i++)fiber_run(10,0,0);
+ eq("100 link",FLINK,1);eq("100 speed",port_state[PORT_FIBER].speed,100);
+ eq("idle 100 stays",fiber_run(60000,0,0),6000);eq("100 with some errors stays",fiber_run(60000,20,5),6000);
+ fiber_run(10000,30,0);eq("only errors: dropped",FLINK,0);
+ /* fixed 100: checked too, but never leaves 100 */
+ cfg.fiber_mode=FIBER_100;switch_apply(&cfg);fiber_run(1000,5,0);eq("fixed 100 noise",fiber_run(30000,5,0),0);eq("fixed 100",fiber_mode_now,FIBER_100);
+ fiber_run(9000,0,0);eq("fixed 100 link",FLINK,1);
+ switch_clear_counters();eq("cleared",port_stats[PORT_FIBER].rx_err,0);
+}
 
 int main(int argc,char**argv){uint8_t mac[6]={0};int i,c;
  trace=argc>1;
@@ -104,4 +136,5 @@ int main(int argc,char**argv){uint8_t mac[6]={0};int i,c;
  for(c=0;c<2;c++){eq("LEDs off",R(c,0x50),0x0C350C35);eq("LEDs off",R(c,0x54),0x38333833);eq("LEDs off",R(c,0x58),0x0C000C00);eq("LEDs off",R(c,0x5C),3);}
  cfg.leds_off=0;switch_apply(&cfg);
  for(c=0;c<2;c++){eq("LEDs on",R(c,0x50),0xCC35CC35);eq("LEDs on",R(c,0x54),0xF833F833);eq("LEDs on",R(c,0x58),0xCC00CC00);eq("LEDs on",R(c,0x5C),0x03FFFF03);}
+ fiber_test();
  printf(bad?"swtest FAILED\n":"swtest ok\n");return bad;}

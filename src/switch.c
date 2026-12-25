@@ -55,6 +55,16 @@ enum { FB_OFF, FB_RESET, FB_WAIT, FB_RUN };
 static uint8_t fb_state = FB_OFF, fb_wanted = FIBER_AUTO, fb_enabled = 1;
 static uint32_t fb_t0, fb_down_since;
 
+/* The PHY can take receiver noise for a 100BASE-FX link when no fiber is
+ * plugged in: its signal detect input never goes low on these boards (1.4 V
+ * without light, the PHY wants < 0.4 V). So a 100 link only counts after some
+ * clean counter readings in a row, and is dropped again when nothing but
+ * damaged frames comes in. */
+#define FB_CLEAN_READS  3           /* counters are read every 1.8 s */
+#define FB_MAX_ERRORS   10          /* on a link in use, without a good frame */
+static uint8_t fb_clean;
+static uint32_t fb_errors;
+
 static void fiber_start(uint8_t mode_now)
 {
     fiber_mode_now = mode_now;
@@ -87,7 +97,29 @@ static int fiber_link(void)
     uint16_t v;
     if (mdio_read(FIBER_PHY_BUS, FIBER_PHY_ADDR, 17, &v) || v == 0xFFFF)
         return 0;
-    return (v >> 10) & 1;                       /* real-time link */
+    if (!((v >> 10) & 1)) {                     /* real-time link */
+        fb_clean = 0;
+        return 0;
+    }
+    return fiber_mode_now == FIBER_1000 || fb_clean >= FB_CLEAN_READS;
+}
+
+/* Called with what the fiber port received since the last reading. */
+static void fiber_check(uint32_t errors, int good)
+{
+    uint16_t v;
+
+    if (fb_state != FB_RUN || fiber_mode_now != FIBER_100)
+        return;
+    fb_errors = good ? 0 : fb_errors + errors;
+    if (fb_errors >= (fb_clean >= FB_CLEAN_READS ? FB_MAX_ERRORS : 1u)) {
+        fb_clean = 0;
+        fb_errors = 0;
+    } else if (fb_clean < FB_CLEAN_READS
+               && !mdio_read(FIBER_PHY_BUS, FIBER_PHY_ADDR, 17, &v)
+               && v != 0xFFFF && ((v >> 10) & 1)) {
+        fb_clean++;
+    }
 }
 
 static void fiber_poll(void)
@@ -106,14 +138,18 @@ static void fiber_poll(void)
         if (now - fb_t0 >= FIBER_RESET_WAIT_MS) {
             fiber_configure();
             fb_down_since = now;
+            fb_clean = 0;
+            fb_errors = 0;
             fb_state = FB_RUN;
         }
         break;
     case FB_RUN:
         if (port_state[PORT_FIBER].link) {
             fb_down_since = now;
-        } else if (fb_wanted == FIBER_AUTO && now - fb_down_since >= 5000u) {
-            /* like the stock firmware: try the other speed every 5 s */
+        } else if (fb_wanted == FIBER_AUTO
+                   && now - fb_down_since >= (fb_clean ? 10000u : 5000u)) {
+            /* like the stock firmware: try the other speed every 5 s
+             * (a bit later if a 100 link is still being checked) */
             fiber_start(fiber_mode_now == FIBER_1000 ? FIBER_100 : FIBER_1000);
         }
         break;
@@ -681,6 +717,27 @@ static uint32_t mib_sum(int chip, int p, uint32_t from, uint32_t to)
     return s;
 }
 
+/* Checks the fiber link with the new counters, and leaves damaged frames that
+ * came in without a link (noise) out of the statistics. */
+static struct { uint32_t err, pkts, bytes, skip_err, skip_pkts; } fb_mib;
+
+static void fiber_mib(struct port_stats *m)
+{
+    uint32_t err = m->rx_err, pkts = m->rx_pkts;
+    int good = m->rx_bytes_lo != fb_mib.bytes;
+
+    fiber_check(err - fb_mib.err, good);
+    if (!port_state[PORT_FIBER].link && !good) {
+        fb_mib.skip_err += err - fb_mib.err;
+        fb_mib.skip_pkts += pkts - fb_mib.pkts;
+    }
+    fb_mib.err = err;
+    fb_mib.pkts = pkts;
+    fb_mib.bytes = m->rx_bytes_lo;
+    m->rx_err = err - fb_mib.skip_err;
+    m->rx_pkts = pkts - fb_mib.skip_pkts;
+}
+
 static void read_mib(int fp)
 {
     struct port_stats *m = &port_stats[fp];
@@ -702,6 +759,8 @@ static void read_mib(int fp)
     m->tx_bytes_lo = mib32(chip, p, 0x84);
     m->tx_bytes_hi = mib32(chip, p, 0x88);
     m->tx_err      = mib32(chip, p, 0x60) + mib32(chip, p, 0x90) + mib32(chip, p, 0xA4);
+    if (fp == PORT_FIBER)
+        fiber_mib(m);
 }
 
 static void mib_capture(int chip)
@@ -723,6 +782,7 @@ void switch_clear_counters(void)
         ar_write(chip, AR_MIB_FUNC, (1u << 24) | (1u << 20));
     }
     memset(port_stats, 0, sizeof(port_stats));
+    memset(&fb_mib, 0, sizeof(fb_mib));
 }
 
 /* Spread the MDIO work: one port's link every 50 ms, one port's

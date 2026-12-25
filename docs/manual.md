@@ -12,7 +12,8 @@ The short version is in the [README](../README.md). This page has the details.
   flow control, a name; link/speed and RX/TX byte, error and broadcast
   counters on the Status tab.
 - Fiber: auto (tries 1000BASE-X and 100BASE-FX in turn every 5 s until a
-  link comes up, as stock did), or fixed 1000 / 100.
+  link comes up, as stock did), or fixed 1000 / 100. A 100 link shows up after
+  about 5 s, once it has proved not to be noise from an unplugged receiver.
 - Broadcast/multicast/unknown-unicast storm limit per port (off by default).
 - [Priority, bandwidth limits, IGMP/MLD snooping and QinQ](#traffic), all off by
   default. While they are off, the switch chips are set up exactly as in 0.12.

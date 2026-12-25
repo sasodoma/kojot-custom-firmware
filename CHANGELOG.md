@@ -2,6 +2,14 @@
 
 The section of a version becomes the description of its release on GitHub.
 
+## 0.13.2
+
+- Fiber: an unplugged fiber port no longer shows a false "100 full" link. A
+  100BASE-FX link now counts only after about 5 seconds without damaged frames,
+  and is dropped when nothing but damaged frames arrives.
+- Damaged frames received while the fiber has no link are no longer counted as
+  errors.
+
 ## 0.13.1
 
 - All LEDs can be switched off on the System tab (`leds=off` in a settings file).
