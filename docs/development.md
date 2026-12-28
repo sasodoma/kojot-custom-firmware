@@ -116,6 +116,7 @@ block 0x805F00 (`python host/cfv1bdm.py read 0x805F00 0x40`), boot info 0x805FE0
   file and checks what every feature writes, and that a feature that was never
   switched on writes nothing. `./swtest trace` prints all register writes, for
   comparing two versions of `switch.c`. Runs on GitHub too.
+- `make sfptest && ./sfptest` reads a simulated SFP module over its two I2C lines.
 - `make cfgtest && ./cfgtest` checks the conversion of settings saved before 0.13, the
   two copies in flash and the settings text file. Runs on GitHub too.
 - `make tapserver && sudo python3 webtest.py f29 ../build/f29/kojot-f29-update.kfw` runs

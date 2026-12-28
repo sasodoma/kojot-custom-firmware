@@ -105,6 +105,12 @@ void gpio_write(const struct gpio_pin *p, int level)
         GPIO_CLR(p->port->off) = (uint8_t)~(1u << p->bit);
 }
 
+/* The I2C pins have theirs on all the time (MCF52259 data sheet, pin table) */
+void gpio_pullup(const struct gpio_pin *p)
+{
+    (void)p;
+}
+
 int gpio_read(const struct gpio_pin *p)
 {
     return (GPIO_SET(p->port->off) >> p->bit) & 1;   /* SET reads pin state */

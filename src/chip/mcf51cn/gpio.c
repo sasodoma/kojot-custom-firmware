@@ -78,6 +78,11 @@ void gpio_write(const struct gpio_pin *p, int level)
         PTD_(p->port->n) &= (uint8_t)~(1u << p->bit);
 }
 
+void gpio_pullup(const struct gpio_pin *p)
+{
+    PTPE_(p->port->n) |= (uint8_t)(1u << p->bit);
+}
+
 int gpio_read(const struct gpio_pin *p)
 {
     return (PTD_(p->port->n) >> p->bit) & 1;

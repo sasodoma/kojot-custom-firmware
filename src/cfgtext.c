@@ -87,6 +87,13 @@ void cfgtext_export(struct buf *b, const struct config *c)
     bputc(b, '\n');
 }
 
+#ifdef RAM_BUILD    /* no room there */
+const char *cfgtext_line(struct config *c, char *l, unsigned *vlans)
+{
+    return "not in the RAM test build";
+}
+#else
+
 /* ------------------------------------------------------------- import */
 
 static int word(const char *s, const char *const *tbl)
@@ -249,3 +256,4 @@ const char *cfgtext_line(struct config *c, char *l, unsigned *vlans)
     }
     return 0;
 }
+#endif

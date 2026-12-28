@@ -4,6 +4,7 @@ test/swtest
 test/bootsim
 test/dhcptest
 test/cfgtest
+test/sfptest
 __pycache__/
 venv/
 .venv/

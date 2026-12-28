@@ -57,6 +57,21 @@ Only one request per TCP connection, 6 connections at a time (3 on the
 F28). Requests that change things need the `X-Kojot: 1` header,
 which the page sends, so a link on another site can't change the switch.
 
+### SFP module
+
+A board converted to an SFP cage shows the module on the Status tab, below the
+ports: maker, part and serial number, wavelength and, if the module measures
+them, RX and TX power, temperature, supply voltage and laser current. The limits
+next to a value are the alarm limits stored in the module; outside them the value
+turns red and says too high or too low, near them (the module's warning limits)
+high or low. New values come every 2 seconds.
+
+Copper (RJ45) modules usually have no live values. Without a module, or with the
+original 2x5 fiber module, which has no data lines, the section is not there. If
+a module is plugged in and still nothing shows, type `sfp` on the console: SDA
+and SCL should both be 1. The SFP standard asks for 4.7-10 kohm pull-ups to 3.3 V on
+both lines; Kojot also switches on the weak ones in the processor.
+
 ## Traffic
 
 ### Priority (QoS)
@@ -189,6 +204,7 @@ On the edge connector, both boards: 3.3 V UART (B9 = TX, T9 = RX, T1 = GND), 115
 info                        firmware, clock, IP, counters
 ports | vlans | vtu         port status, VLAN config, switch VLAN table
 mcast                       multicast groups in the switch address table
+sfp                         SFP module: I2C lines, raw contents
 ip dhcp | ip <a.b.c.d> <mask> [gw]   set management IP (applied, not saved)
 mgmt <vid>                  management VLAN
 passwd [pw]                 web password (empty = no login)

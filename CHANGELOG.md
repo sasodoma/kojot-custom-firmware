@@ -2,6 +2,17 @@
 
 The section of a version becomes the description of its release on GitHub.
 
+## 0.14.0
+
+- **SFP module information** on the Status tab, for boards that were converted to
+  an SFP cage: maker, part and serial number, wavelength, and live RX and TX power,
+  temperature, supply voltage and laser current with the module's own limits. A
+  value outside its limits turns red. The section only appears when a module
+  answers, so boards with the original fiber module or an empty cage look as before.
+- New console command `sfp` and `GET /api/sfp` with the module's raw contents.
+- F28: PTC7 is no longer driven low; it is the SDA line of the SFP connector.
+- The F29 RAM test image can no longer load a settings file, to make room.
+
 ## 0.13.3
 
 - Fiber: two switches that are both on auto now always settle on 1000. Before,

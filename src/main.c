@@ -20,6 +20,7 @@
 #include "app.h"
 #include "fwupdate.h"
 #include "tftp.h"
+#include "sfp.h"
 
 uint8_t cfg_dirty;
 static uint8_t unit_mac[6];
@@ -206,6 +207,7 @@ static const char help_text[] =
     "info                        firmware, clock, IP, counters\n"
     "ports | vlans | vtu         port status, VLAN config, switch VLAN table\n"
     "mcast                       multicast groups in the switch address table\n"
+    "sfp                         SFP module: I2C lines, raw contents\n"
     "ip dhcp | ip <a.b.c.d> <mask> [gw]   set management IP (applied, not saved)\n"
     "mgmt <vid>                  management VLAN\n"
     "passwd [pw]                 web password (empty = no login)\n"
@@ -220,6 +222,19 @@ static const char help_text[] =
     "miiprobe                    sample the MII pins (are the clocks there?)\n"
 #endif
     "wdtest                      hang on purpose to test the watchdog reset\n";
+#endif
+
+#ifndef RAM_BUILD
+/* Raw bytes, for finding out why the web page shows no module */
+static void show_sfp(void)
+{
+    int i, l = sfp_lines();
+
+    printf("SDA %d SCL %d, %s\n", l & 1, l >> 1,
+           !sfp.present ? "no module answers" : sfp.has_dd ? "module with live values" : "module without live values");
+    for (i = 0; sfp.present && i < SFP_ID_LEN + (sfp.has_dd ? SFP_DD_LEN : 0); i++)
+        printf("%02x%s", i < SFP_ID_LEN ? sfp.id[i] : sfp.dd[i - SFP_ID_LEN], (i & 15) == 15 ? "\n" : " ");
+}
 #endif
 
 static void cmd_ip(int argc, char **argv)
@@ -268,6 +283,10 @@ static void run_cmd(int argc, char **argv)
         show_vlans();
     } else if (streq(cmd, "vtu")) {
         switch_vtu_dump();
+#ifndef RAM_BUILD
+    } else if (streq(cmd, "sfp")) {
+        show_sfp();
+#endif
     } else if (streq(cmd, "mcast")) {
         switch_mcast_dump();
     } else if (streq(cmd, "tftp") && argc == 3) {
@@ -473,6 +492,9 @@ int main(void)
            );
 
     board_pins();
+#ifndef RAM_BUILD
+    sfp_init();
+#endif
     read_unit_mac();
     fw_init();
     if (cfg_load() == 0) {
@@ -504,6 +526,9 @@ int main(void)
         STATUS->heartbeat++;
         net_poll();
         switch_poll();
+#ifndef RAM_BUILD
+        sfp_poll(now);
+#endif
         console_poll();
         fw_poll();
         led_poll(now);

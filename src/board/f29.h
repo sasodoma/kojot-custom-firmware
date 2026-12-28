@@ -69,6 +69,10 @@
 #define FIBER_RESET_LOW_MS  100
 #define FIBER_RESET_WAIT_MS 500
 
+/* I2C of the SFP footprint (SFP pins 4 and 5), measured on a real board */
+#define PIN_SFP_SDA         "AS1"      /* LQFP 29 */
+#define PIN_SFP_SCL         "AS0"      /* LQFP 28 */
+
 /* LEDs, low = on. TC0 (PWM channel 0 in the stock firmware) is the status
  * LED, seen on a real unit. TC1 (PWM channel 2) is taken to switch the port
  * LEDs like PE5 does on the F28, not checked. */

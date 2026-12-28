@@ -128,6 +128,8 @@ def main():
     nvl = 64 if board == "f29" else 16
     srv = start(board)
 
+    check(js("/api/sfp") == {"id": "", "dd": ""}, "no SFP module")
+
     # the new settings one by one
     c = js("/api/config")
     check(c["nvl"] == nvl and c["qos"] == [0, 0] and c["igmp"] == [0, 8] and c["qinq"] == [0, 0], "defaults: all off")
@@ -210,6 +212,15 @@ def main():
     check(s["fwi"]["other"] != "", "new firmware in the other slot: %s" % s["fwi"])
     srv.kill()
     srv.wait()
+
+    # SFP module
+    for kind, dd in (("1", 224), ("2", 0)):
+        srv = start(board, SFP=kind)
+        time.sleep(3)
+        m = js("/api/sfp")
+        check(len(m["id"]) == 192 and len(m["dd"]) == dd, "SFP module %s: %s" % (kind, bytes.fromhex(m["id"][40:112])))
+        srv.kill()
+        srv.wait()
 
     # with packet loss toward the PC, settings and web update still work
     srv = start(board, "7")

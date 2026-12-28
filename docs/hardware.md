@@ -47,13 +47,15 @@ chip 0, high = chip 1). The fiber PHY is on the chip 0 side.
 | Switch chip resets (active low) | PTB2, PTC5 | TA0, TA1 (pins 93, 94) |
 | Fiber PHY reset (active low) | PTC2 | TA3 (pin 58) |
 | Console UART | SCI1 | UART0 |
+| SFP pin 4, SDA (MOD_DEF2) | PTC7 (pin 32) | PAS1 (pin 29) |
+| SFP pin 5, SCL (MOD_DEF1) | PTC6 (pin 31) | PAS0 (pin 28) |
 
 After releasing the switch resets, the stock firmware waits 3 seconds before it
 talks to the chips.
 
 On the F28, two things are easy to miss: the MCF51CN128 has input filters on
 every pin after reset, which swallow the 25 MHz MII clocks (set `PTAIFE` = 0x06 and
-`PTBIFE` = 0xF4), and PTE4, PTE5 and PTC7 must be low for the port LEDs to work.
+`PTBIFE` = 0xF4), and PTE4 and PTE5 must be low for the LEDs to work.
 
 LEDs, low = on:
 
@@ -62,7 +64,8 @@ LEDs, low = on:
 | Status LED | PTE4 | TC0 (PWM channel 0 in the stock firmware) |
 | All port LEDs | PTE5 | probably TC1 (PWM channel 2), not checked |
 
-These were tried on real switches, except TC1. PTC7 on the F28 has no visible effect. The
+These were tried on real switches, except TC1. The stock F28
+firmware also drives PTC7 low, which has no visible effect. The
 switch chips drive the single port LEDs and can turn them off too (`LED_CTRL0`-`3`);
 Kojot does both.
 

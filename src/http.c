@@ -3,6 +3,7 @@
  *
  *   GET  /                 the UI (gzip-compressed page from flash)
  *   GET  /api/status       live port state and counters
+ *   GET  /api/sfp          SFP module contents as hex (sfp.c), decoded by the page
  *   GET  /api/config       running configuration
  *   POST /api/ports        port settings          (applied, not saved)
  *   POST /api/vlans        VLAN table             (applied, not saved)
@@ -33,6 +34,7 @@
 #include "fwimg.h"
 #include "fwupdate.h"
 #include "tftp.h"
+#include "sfp.h"
 #include "cfgtext.h"
 
 enum { H_LINE = 0, H_HEAD, H_BODY, H_FW, H_IMPORT, H_DONE };
@@ -301,6 +303,26 @@ static void json_status(struct buf *b)
     bputs(b, "]}");
 }
 
+#ifndef RAM_BUILD
+static void bhex(struct buf *b, const uint8_t *d, int n)
+{
+    while (n--)
+        bprintf(b, "%02x", *d++);
+}
+
+/* Raw module memory as hex, empty = no module / no live values */
+static void json_sfp(struct buf *b)
+{
+    bputs(b, "{\"id\":\"");
+    if (sfp.present)
+        bhex(b, sfp.id, SFP_ID_LEN);
+    bputs(b, "\",\"dd\":\"");
+    if (sfp.present && sfp.has_dd)
+        bhex(b, sfp.dd, SFP_DD_LEN);
+    bputs(b, "\"}");
+}
+#endif
+
 static void json_config(struct buf *b)
 {
     int i, first = 1;
@@ -492,6 +514,12 @@ static void dispatch(struct tcb *t)
             body_init(t, &b);
             json_status(&b);
             respond_dyn(t, 200, "application/json", &b);
+#ifndef RAM_BUILD
+        } else if (streq(p, "/api/sfp")) {
+            body_init(t, &b);
+            json_sfp(&b);
+            respond_dyn(t, 200, "application/json", &b);
+#endif
         } else if (streq(p, "/config.txt")) {
             body_init(t, &b);
             cfgtext_export(&b, &cfg);

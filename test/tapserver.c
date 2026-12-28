@@ -1,6 +1,7 @@
 /* Host test: runs the firmware's net/tcp/http code on a Linux TAP device
  * (ktap0, host side 192.168.1.1/24, switch at 192.168.1.215). Needs root.
  *   ./tapserver [drop_every_nth_tx_frame]   NOPW=1 for no password,
+ *   SFP=1 fiber module with live values, SFP=2 copper module, default none,
  *   DHCP=1 for the firmware default (DHCP first) instead of static */
 #include <stdio.h>
 #include <stdint.h>
@@ -22,6 +23,8 @@
 #include "sys.h"
 #include "app.h"
 #include "board.h"
+#include "sfp.h"
+#include "fakesfp.h"
 
 struct status_block __status_block;
 uint32_t sys_hz = 80000000, bus_hz = 40000000;
@@ -44,6 +47,7 @@ static uint64_t now_us(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t)
 uint32_t micros(void){return (uint32_t)now_us();}
 uint32_t millis(void){return (uint32_t)(now_us()/1000);}
 uint64_t uptime_s(void){return now_us()/1000000;}
+void udelay(uint32_t us){}
 int wdog_running(void){return 1;}
 void switch_clear_counters(void){memset(port_stats,0,sizeof port_stats);}
 void app_stage(const struct config *c){memcpy(&cfg,c,sizeof cfg);cfg_dirty=1;applied++;fprintf(stderr,"[apply] mgmt=%u nvlan0=%u port0 en=%u name=%s host=%s\n",cfg.mgmt_vid,cfg.vlan[0].vid,cfg.port[0].enabled,cfg.port[0].name,cfg.hostname);}
@@ -78,7 +82,8 @@ int main(int argc,char**argv){
  uint8_t mac[6]={0x00,0xd0,0x50,0x43,0xcd,0x51};
  cfg_defaults(&cfg); cfg.dhcp=getenv("DHCP")!=0; if(getenv("NOPW"))cfg.password[0]=0; cfg.vlan[1].vid=10;cfg.vlan[1].tagged=0x100;cfg.vlan[1].untagged=0x0C;cfg.vlan[0].untagged=0x1F3;strcpy(cfg.vlan[1].name,"cameras");strcpy(cfg.port[2].name,"cam1");
  port_state[0].link=1;port_state[0].speed=1000;port_state[0].duplex=1;port_stats[0].rx_bytes_lo=123456;
+ {const char*m=getenv("SFP");fake_present=m!=0;if(m)fake_module(atoi(m)==2);sfp_init();}
  net_init(mac);net_configure();
  fprintf(stderr,"harness up (drop every %d)\n",drop_every);
- for(;;){net_poll();usleep(200);}
+ for(;;){net_poll();sfp_poll(millis());usleep(200);}
 }

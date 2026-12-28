@@ -36,9 +36,10 @@ jobs:
 
       - name: Test on the host
         run: |
-          make -C test BOARD="$BOARD" swtest bootsim dhcptest cfgtest tapserver
+          make -C test BOARD="$BOARD" swtest bootsim dhcptest cfgtest sfptest tapserver
           ./test/swtest
           ./test/cfgtest
+          ./test/sfptest
           ./test/dhcptest
           sudo python3 test/webtest.py "$BOARD" "build/$BOARD/kojot-$BOARD-update.kfw"
           ./test/bootsim "build/$BOARD/kojot-$BOARD-flash.bin" | tee bootsim.log

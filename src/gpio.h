@@ -20,6 +20,7 @@ void gpio_make_gpio(const struct gpio_pin *p);
 void gpio_output(const struct gpio_pin *p, int level);
 void gpio_input(const struct gpio_pin *p);
 void gpio_write(const struct gpio_pin *p, int level);
+void gpio_pullup(const struct gpio_pin *p);    /* weak pull-up while the pin is an input */
 int  gpio_read(const struct gpio_pin *p);
 void gpio_dump(void);
 /* Sample a pin n times as a plain input (mux restored afterwards); returns

@@ -27,7 +27,7 @@ small{color:#666}
 <nav><a data-t="st" class="on">Status</a><a data-t="po">Ports</a><a data-t="vl">VLANs</a><a data-t="tr">Traffic</a><a data-t="sy">System</a></nav>
 <main><div id="msg"></div><div id="v"></div></main>
 <script>
-var S={},C={},tab='st',prev=null,pt=0,timer=null,tfw=0;
+var S={},C={},F={},tab='st',prev=null,pt=0,timer=null,tfw=0;
 var SPD=['Auto','10 half','10 full','100 half','100 full','1000 full'];
 var PN=['LAN1','LAN2','LAN3','LAN4','LAN5','LAN6','LAN7','LAN8','Fiber'];
 function $(i){return document.getElementById(i)}
@@ -53,7 +53,8 @@ function poll(){get('/api/status').then(function(s){var now=Date.now(),first=!S.
  $('hd').textContent='fw '+s.fw+' \u00b7 up '+dur(s.up)+' \u00b7 '+s.ip+(s.dhcp==2?' (DHCP)':s.dhcp?' (fallback, no DHCP server found)':'')+' \u00b7 '+s.mac+(s.bd?' \u00b7 '+s.bd:'');
  $('bar').style.display=s.dirty?'block':'none';
  if(tfw&&s.tftp)tfst(s.tftp);
- if(tab=='st'||(first&&tab=='sy'))draw()}).catch(function(e){$('hd').textContent='not reachable: '+e.message})}
+ if(tab=='st'||(first&&tab=='sy'))draw();
+ if(tab=='st')get('/api/sfp').then(function(x){F=x;if($('sf'))$('sf').innerHTML=sfp()}).catch(function(){})}).catch(function(e){$('hd').textContent='not reachable: '+e.message})}
 
 function draw(){var h='';
  if(tab=='st'){
@@ -63,7 +64,7 @@ function draw(){var h='';
    h+='<tr><td>'+name(i)+'</td><td class="'+(p[0]?'up':'dn')+'">'+(!en?'disabled':p[0]?p[1]+(p[2]?' full':' half')+(p[3]?' FC':''):'down')+
    '</td><td class="n">'+rate(r[0])+'</td><td class="n">'+rate(r[1])+'</td><td class="n">'+hb(big(p[4],p[5]))+'</td><td class="n">'+hb(big(p[6],p[7]))+
    '</td><td class="n">'+p[8]+'</td><td class="n">'+p[9]+'</td><td class="n">'+(p[10]+p[11])+'</td><td class="n">'+p[12]+'</td><td class="n">'+p[13]+'</td><td class="n">'+p[14]+'</td></tr>'});
-  h+='</table><button onclick="clr()">Clear counters</button>';
+  h+='</table><button onclick="clr()">Clear counters</button><div id="sf">'+sfp()+'</div>';
   h+='<p><small>Switch chips: '+(S.sw[0]?'ok':'MISSING')+' / '+(S.sw[1]?'ok':'MISSING')+' \u00b7 CPU '+S.clk+' MHz \u00b7 watchdog '+(S.wd?'on':'off')+' \u00b7 CPU frames rx '+S.fec[0]+' tx '+S.fec[1]+' err '+S.fec[2]+' resets '+S.fec[3]+'</small></p>';
  } else if(tab=='po'){
   if(!C.ports){$('v').innerHTML='Loading...';return}
@@ -110,6 +111,26 @@ function draw(){var h='';
   '<p><small>A text file you can edit and load into this or another switch. It holds everything except the password. Loaded settings are applied but not saved.</small></p>'+fwbox();
  }
  $('v').innerHTML=h}
+
+// SFP module (SFF-8472): F.id = memory at address A0, F.dd = A2, both in hex; empty without a module
+function sfp(){if(!F.id)return'';
+ function by(x){return new DataView(new Uint8Array((x.match(/../g)||[]).map(function(b){return parseInt(b,16)})).buffer)}
+ function txt(a,n){for(var s='';n--;a++){var c=I.getUint8(a);if(c>31&&c<127)s+=String.fromCharCode(c)}return esc(s.trim())}
+ function row(a,b){return'<tr><td>'+a+'</td><td>'+b+'</td></tr>'}
+ var I=by(F.id),D=by(F.dd),ext=I.getUint8(92)&16,cu=I.getUint8(2)==34||I.getUint8(8)&12,wl=I.getUint16(60),km=I.getUint8(14),dt=txt(84,6),
+ h='<h3>SFP module</h3><table class="kv">'+row('Module',txt(20,16)+' '+txt(40,16)+(cu?' (copper)':(wl?', '+wl+' nm':'')+(km&&km<255?', up to '+km+' km':'')))+
+ row('Serial number',txt(68,16)+(/^\d{6}$/.test(dt)?' <small>made 20'+dt.replace(/(..)(..)(..)/,'$1-$2-$3')+'</small>':''));
+ if(!F.dd)return h+'</table><p><small>This module does not report power or temperature.</small></p>';
+ function lin(c,k,sg){return function(a){var v=sg?D.getInt16(a):D.getUint16(a);return(ext?v*D.getUint16(c)/256+D.getInt16(c+2):v)*k}}
+ function rxp(a){var v=D.getUint16(a),s=0,i;if(!ext)return v/1e4;for(i=0;i<5;i++)s=s*v+D.getFloat32(56+4*i);return s/1e4}
+ function dbm(m){return m>0?(10*Math.log10(m)).toFixed(1):'-\u221e'}
+ function fix(n){return function(x){return x.toFixed(n)}}
+ // t = where the limits are: high alarm, low alarm, high warning, low warning
+ function val(n,a,t,f,u,s){var x=f(a),l=[0,2,4,6].map(function(k){return f(t+k)}),ok=l[0]>l[1],w='';
+  if(ok)w=x>l[0]?'too high':x<l[1]?'too low':l[2]>l[3]&&x>l[2]?'high':l[2]>l[3]&&x<l[3]?'low':'';
+  return row(n,'<b'+(w?' class="err"':'')+'>'+s(x)+' '+u+(w?' '+w:'')+'</b>'+(u=='dBm'?' ('+(x>0?x:0).toFixed(4)+' mW)':'')+(ok?' <small>limits '+s(l[1])+' to '+s(l[0])+'</small>':''))}
+ return h+val('RX power',104,32,rxp,'dBm',dbm)+val('TX power',102,24,lin(80,1e-4),'dBm',dbm)+val('Temperature',96,0,lin(84,1/256,1),'\u00b0C',fix(1))+
+ val('Supply voltage',98,8,lin(88,1e-4),'V',fix(2))+val('Laser current',100,16,lin(76,.002),'mA',fix(1))+'</table>'}
 
 function fwbox(){var f=S.fwi||{};
  var h='<h3>Firmware</h3><table class="kv"><tr><td>Running</td><td>'+esc(S.fw||'?')+(f.slot=='RAM'?' (RAM test build, loaded over BDM)':', slot '+f.slot+(f.conf?'':' <b>on trial</b>'))+'</td></tr>';
