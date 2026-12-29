@@ -121,7 +121,8 @@ block 0x805F00 (`python host/cfv1bdm.py read 0x805F00 0x40`), boot info 0x805FE0
   two copies in flash and the settings text file. Runs on GitHub too.
 - `make tapserver && sudo python3 webtest.py f29 ../build/f29/kojot-f29-update.kfw` runs
   the settings API, the settings file with every VLAN in use, `kojot-admin.py` and the
-  TFTP update (bad files, lost packets) against the real network code. Runs on GitHub too.
+  TFTP update (bad files, lost packets) against the real network code. It also loads the
+  page and sends an update through a router with a small MTU. Runs on GitHub too.
 - With `FLASH=../build/f29/kojot-f29-flash.bin`, tapserver also simulates the
   internal flash: the backup download returns it, and uploads are written
   into it (saved to /tmp/host-flash.bin). Tested: good update, random

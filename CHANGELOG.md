@@ -2,6 +2,13 @@
 
 The section of a version becomes the description of its release on GitHub.
 
+## 0.14.1
+
+- The web page now also loads over a VPN or another link that takes only packets
+  smaller than 1500 bytes. Before, the connection was reset while short answers
+  such as `/api/status` still worked. Packets are now at most 1300 bytes, and
+  routers may split them if a link needs even smaller ones.
+
 ## 0.14.0
 
 - **SFP module information** on the Status tab, for boards that were converted to

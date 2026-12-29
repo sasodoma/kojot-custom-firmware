@@ -123,6 +123,38 @@ def admin(*args):
     return p.returncode, p.stdout + p.stderr
 
 
+def small_mtu(kfw):
+    """The switch behind a router whose other link takes only small packets,
+    as with a VPN. The PC does not know and offers full-size segments."""
+    def sh(cmd):
+        subprocess.run(cmd, shell=True, check=True)
+
+    pc = "kjfar%d" % os.getpid()
+    get = ("ip netns exec %s curl -s --noproxy %s -m 12 -u admin:admin -H 'X-Kojot: 1' " % (pc, IP))
+    page = req("/")
+    sh("ip netns add " + pc)
+    try:
+        sh("""set -e
+            ip link add kjr type veth peer name kjpc netns {pc}
+            ip addr add 10.9.0.1/24 dev kjr; ip link set kjr up
+            ip -n {pc} addr add 10.9.0.2/24 dev kjpc; ip -n {pc} link set kjpc up
+            ip -n {pc} route add default via 10.9.0.1
+            echo 1 > /proc/sys/net/ipv4/ip_forward""".format(pc=pc))
+        # 1400: our packets fit. 1000: the router has to split them.
+        for mtu in (1400, 1000):
+            sh("ip link set kjr mtu %d" % mtu)
+            r = subprocess.run(get + "http://%s/" % IP, shell=True, capture_output=True)
+            check(r.returncode == 0 and r.stdout == page, "page through a link with MTU %d (%d of %d bytes)"
+                  % (mtu, len(r.stdout), len(page)))
+            if mtu < 1300:
+                continue        # this end of the cable would silently drop what the PC sends
+            r = subprocess.run(get + "--data-binary @- http://%s/api/firmware" % IP, shell=True,
+                               input=kfw, capture_output=True)
+            check(b'"ok":1' in r.stdout, "web update through a link with MTU %d: %s" % (mtu, r.stdout[:80]))
+    finally:
+        sh("ip netns del " + pc)
+
+
 def main():
     board, kfw = sys.argv[1], open(sys.argv[2], "rb").read()
     nvl = 64 if board == "f29" else 16
@@ -210,6 +242,11 @@ def main():
     check(r["st"] == 2 and r["pct"] >= 99, "TFTP: good file, every 9th packet lost: %s" % r)
     s = js("/api/status")
     check(s["fwi"]["other"] != "", "new firmware in the other slot: %s" % s["fwi"])
+    srv.kill()
+    srv.wait()
+
+    srv = start(board)
+    small_mtu(kfw)
     srv.kill()
     srv.wait()
 

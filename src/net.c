@@ -106,7 +106,7 @@ uint8_t *ip_tx_begin(const uint8_t *dmac, const uint8_t *dip, uint8_t proto)
     ip[0] = 0x45;
     ip[1] = 0;
     put16(ip + 4, ++ip_id);
-    put16(ip + 6, 0x4000);                  /* don't fragment */
+    put16(ip + 6, 0);                       /* routers may fragment: we don't listen to "too big" */
     ip[8] = 64;
     ip[9] = proto;
     memcpy(ip + 12, net_ip, 4);

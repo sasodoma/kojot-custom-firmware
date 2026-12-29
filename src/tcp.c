@@ -28,6 +28,9 @@ enum { T_FREE = 0, T_SYN_RCVD, T_EST };
 #define MAX_RETRIES 7
 #define IDLE_MS     15000u
 #define RWND        2048u
+/* Largest segment, both ways. Makes packets of at most 1300 bytes, not 1500,
+ * so that they fit through VPN and similar links without path MTU discovery. */
+#define MSS_MAX     1260u
 
 static struct tcb conns[TCP_NCONN];
 
@@ -74,7 +77,7 @@ static int send_seg(const uint8_t *dmac, const uint8_t *dip, uint16_t sport, uin
     put16(s + 18, 0);
     if (syn_opt) {
         s[20] = 2; s[21] = 4;
-        put16(s + 22, 1460);
+        put16(s + 22, MSS_MAX);
     }
     if (dlen && t) {
         uint8_t *d = s + hl;
@@ -269,7 +272,7 @@ void tcp_input(const uint8_t *eth, const uint8_t *ip, const uint8_t *seg, uint16
                 if (o + 1 >= e || o[1] < 2) break;
                 if (o[0] == 2 && o[1] == 4 && o + 4 <= e) {
                     uint16_t m = be16(o + 2);
-                    t->mss = m > 1460 ? 1460 : (m < 64 ? 64 : m);
+                    t->mss = m > MSS_MAX ? MSS_MAX : (m < 64 ? 64 : m);
                 }
                 o += o[1];
             }
