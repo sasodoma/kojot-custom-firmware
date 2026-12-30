@@ -59,7 +59,7 @@ which the page sends, so a link on another site can't change the switch.
 
 ### SFP module
 
-A board converted to an SFP cage shows the module on the Status tab, below the
+A board [converted to an SFP cage](sfp.md) shows the module on the Status tab, below the
 ports: maker, part and serial number, wavelength and, if the module measures
 them, RX and TX power, temperature, supply voltage and laser current. The limits
 next to a value are the alarm limits stored in the module; outside them the value

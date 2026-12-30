@@ -27,7 +27,7 @@ Kojot does not use the external RAM, the SPI flash or the VoIP parts.
 |---|---|
 | LAN1-LAN4 | chip 1, ports 1-4 |
 | LAN5-LAN8 | chip 0, ports 1-4 |
-| Fiber | PHY at MDIO address 7, then RGMII to chip 1, port 0 |
+| Fiber | PHY (AR8033) at MDIO address 7, then RGMII to chip 1, port 0 |
 | MCU | MII, 100 Mbit/s full duplex, to chip 0, port 0 |
 | Link between the chips | RGMII, 1 Gbit/s, port 5 to port 5 |
 | Port 6 of both chips | set up by the stock firmware, apparently unused |
@@ -38,6 +38,9 @@ the chips.
 Both AR8328s answer at the same MDIO addresses. Two SN74LVC1G3157 analog switches
 connect the MCU's MDIO bus to one chip at a time, chosen by one GPIO pin (low =
 chip 0, high = chip 1). The fiber PHY is on the chip 0 side.
+
+The board has an unused SFP footprint on the same PHY; see
+[Fitting an SFP cage](sfp.md).
 
 ## MCU pins
 

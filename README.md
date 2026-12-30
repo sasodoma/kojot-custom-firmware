@@ -92,6 +92,12 @@ takes `http://192.168.1.215/` after about 35 seconds.
 
 More in the [manual](docs/manual.md).
 
+## SFP modification
+
+Both models have an unused footprint for an SFP cage. With some soldering and a notch
+in the board edge, the built-in fiber module can be replaced by a cage for
+standard 1 Gbit/s SFP modules. See [Fitting an SFP cage](docs/sfp.md).
+
 ## Updating
 
 Download the `.kfw` file for your model from the
@@ -125,6 +131,7 @@ snooping and QinQ (new in 0.13) have not been tested on real hardware at all. Re
 ![The F29 board](docs/img/f29-board.jpg)
 
 - [Hardware](docs/hardware.md): chips, pins, debug connector, port wiring
+- [SFP cage](docs/sfp.md): replacing the fiber module with a cage for SFP modules
 - [Stock firmware](docs/stock-firmware.md): default address, telnet, SNMP, and why
   it hangs
 - [Network install](docs/network-install.md): how the stock upgrade is used to get in
